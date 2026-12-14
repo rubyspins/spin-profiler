@@ -64,7 +64,7 @@ module SpinProfiler
   rescue StandardError
     ""
   end
-  VERSION = "0.0.1"
+  VERSION = "0.0.2"
   SCHEMA = 1
   REPORT_VERSION = 1
 
@@ -966,7 +966,7 @@ module SpinProfiler
       @dropped_routes = 0
       @dropped_statements = 0
       @export_dropped = 0
-      @fork_pid = RUBY_ENGINE == "spinel" ? 0 : Process.pid
+      @fork_pid = Process.pid
       if RUBY_ENGINE != "spinel"
         @mutex = Mutex.new
         @busy_key = :"__spin_profiler_busy_#{object_id}"
@@ -1100,11 +1100,9 @@ module SpinProfiler
 
     # Call in a forked child: drops events, requests and open spans, keeps the configuration.
     def reset_after_fork(run = @run, pid = nil)
-      new_pid = pid.nil? ? (RUBY_ENGINE == "spinel" ? @pid : Process.pid) : Sanitize.int_or(pid, 0)
-      if RUBY_ENGINE != "spinel"
-        @mutex = Mutex.new
-        @fork_pid = Process.pid
-      end
+      new_pid = pid.nil? ? Process.pid : Sanitize.int_or(pid, 0)
+      @mutex = Mutex.new if RUBY_ENGINE != "spinel"
+      @fork_pid = Process.pid
       reset_state!(Sanitize.run_id(run), new_pid)
       nil
     end
@@ -1318,11 +1316,11 @@ module SpinProfiler
     end
 
     def check_fork!
-      return if RUBY_ENGINE == "spinel"
+      # Natively too: a forking server's workers share one capture, told apart by pid.
       cur = Process.pid
       return if cur == @fork_pid
       @fork_pid = cur
-      @mutex = Mutex.new
+      @mutex = Mutex.new if RUBY_ENGINE != "spinel"
       reset_state!(@run, cur)
     end
 
@@ -1768,7 +1766,7 @@ module SpinProfiler
                    max_files: CaptureWriter::DEFAULT_MAX_FILES,
                    capture_source: false,
                    app_root: nil)
-      resolved_pid = pid.nil? ? (RUBY_ENGINE == "spinel" ? 0 : Process.pid) : pid
+      resolved_pid = pid.nil? ? Process.pid : pid
       super(
         clock, run, resolved_pid, capacity,
         max_requests: max_requests,
