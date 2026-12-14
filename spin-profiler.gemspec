@@ -9,6 +9,13 @@ Gem::Specification.new do |spec|
   spec.summary = "Experimental local request and query profiler for Road and Spinoff."
   spec.license = "MIT"
   spec.required_ruby_version = ">= 3.2"
-  spec.files = ["README.md", "docs/events.md", *Dir.glob("lib/**/*.rb", base: __dir__).sort]
+  spec.files = [
+    "README.md",
+    "docs/events.md",
+    "exe/spin-profiler",
+    *Dir.glob("lib/**/*.rb", base: __dir__).sort
+  ]
+  spec.bindir = "exe"
+  spec.executables = ["spin-profiler"]
   spec.require_paths = ["lib"]
 end
