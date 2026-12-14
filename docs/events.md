@@ -70,7 +70,7 @@ The sink enforces it, whatever a host passes: method in the HTTP set else `OTHER
 | Case | CRuby 4.0.10 | Spinel |
 |---|---|---|
 | Typed callbacks, nil default, polymorphic sinks | pass | pass |
-| Normalized trace, all scenarios | `test/trace.txt` | byte-identical |
+| Normalized trace, all scenarios | `test/fixtures/trace.txt` | byte-identical |
 | Fiber lanes | pass | single lane by design |
 | Fork reset | pass (unit) | not applicable |
 | Real Road and Spinoff hooks | tasks 15, 16 | tasks 15, 16 |
