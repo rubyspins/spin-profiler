@@ -148,7 +148,9 @@ module SpinProfiler
       when "phase.finish"
         close_span(ln, "phase", span, t, 0, report_outcome(rec["outcome"]))
       when "query.finish"
-        close_span(ln, "query", span, t, 0, report_outcome(rec["outcome"]))
+        rows = Sanitize.int_or(rec["rows"], -1)
+        rows = -1 if rows < -1
+        close_span(ln, "query", span, t, 0, report_outcome(rec["outcome"]), rows)
       when "transaction.finish"
         close_span(ln, "transaction", span, t, 0, report_outcome(rec["outcome"]))
       else
@@ -175,6 +177,31 @@ module SpinProfiler
     def incomplete_count
       finish! unless @finished
       @requests.count(&:incomplete?) + @standalone.count(&:incomplete?)
+    end
+
+    def total_dropped
+      finish! unless @finished
+      @dropped_events + @dropped_requests + @dropped_spans + @dropped_routes + @dropped_statements
+    end
+
+    def diagnostics(n_plus_one_threshold: DEFAULT_N_PLUS_ONE_THRESHOLD,
+                    repeated_write_threshold: DEFAULT_REPEATED_WRITE_THRESHOLD,
+                    slow_query_us: DEFAULT_SLOW_QUERY_US,
+                    min_samples: DEFAULT_MIN_SAMPLES,
+                    suppress: nil,
+                    max_groups: DEFAULT_MAX_DIAGNOSTIC_GROUPS,
+                    max_warnings: DEFAULT_MAX_DIAGNOSTIC_WARNINGS)
+      finish! unless @finished
+      Diagnostics.analyze(
+        @requests,
+        n_plus_one_threshold: n_plus_one_threshold,
+        repeated_write_threshold: repeated_write_threshold,
+        slow_query_us: slow_query_us,
+        min_samples: min_samples,
+        suppress: suppress,
+        max_groups: max_groups,
+        max_warnings: max_warnings
+      )
     end
 
     def to_h
@@ -264,7 +291,7 @@ module SpinProfiler
       end
     end
 
-    def close_span(ln, kind, span, t, status, outcome)
+    def close_span(ln, kind, span, t, status, outcome, rows = -1)
       i = ln.stack.length - 1
       # Prefer exact span match when span id is present, otherwise nearest matching kind.
       if span > 0
@@ -284,21 +311,21 @@ module SpinProfiler
       if kind == "query" && span > 0 && i < ln.stack.length - 1 &&
          ln.stack[(i + 1)..].all? { |f| f.kind == "query" }
         o = ln.stack.delete_at(i)
-        finish_frame(ln, o, t, status, outcome)
+        finish_frame(ln, o, t, status, outcome, rows)
         return true
       end
       abandoned = ln.stack.length - 1 - i
       abandoned.times { finish_top(ln, t, 0, "incomplete") }
-      finish_top(ln, t, status, outcome)
+      finish_top(ln, t, status, outcome, rows)
       true
     end
 
-    def finish_top(ln, t, status, outcome)
+    def finish_top(ln, t, status, outcome, rows = -1)
       o = ln.stack.pop
-      finish_frame(ln, o, t, status, outcome)
+      finish_frame(ln, o, t, status, outcome, rows)
     end
 
-    def finish_frame(ln, o, t, status, outcome)
+    def finish_frame(ln, o, t, status, outcome, rows = -1)
       return if o.dropped
       parent_frame = ln.stack.last
       dur = t > o.t ? t - o.t : 0
@@ -318,7 +345,7 @@ module SpinProfiler
             self_us = dur > child_us ? dur - child_us : 0
             cur_req.add_phase(o.name, o.t, t, self_us)
           elsif o.kind == "query"
-            cur_req.add_query(o.statement, o.t, t)
+            cur_req.add_query(o.statement, o.t, t, o.operation, o.source, outcome, rows)
           elsif o.kind == "transaction"
             cur_req.add_transaction
           end

@@ -10,6 +10,8 @@ module SpinProfiler
       Commands:
         report [--format text|json] [--pretty] [--max-bytes N] [PATH]
                                    Report requests from a saved local JSONL capture (or stdin).
+        check [options] [PATH]     Check capture against query count budgets and N+1 diagnostics.
+                                   Exit codes: 0 pass, 1 budget/N+1 failure, 2 usage/missing, 3 truncated.
         version                    Print gem version.
         help                       Show this help.
     TEXT
@@ -35,6 +37,8 @@ module SpinProfiler
         0
       when "report"
         run_report(argv)
+      when "check"
+        run_check(argv)
       else
         @stderr.puts "spin-profiler: unknown command '#{cmd}'"
         @stderr.print USAGE
@@ -102,6 +106,206 @@ module SpinProfiler
     rescue SystemCallError, IOError => e
       @stderr.puts "spin-profiler: cannot read capture: #{e.message}"
       2
+    end
+
+    def run_check(argv)
+      format = "text"
+      pretty = false
+      max_bytes = nil
+      max_queries = nil
+      n_plus_one = DEFAULT_N_PLUS_ONE_THRESHOLD
+      repeated_write = DEFAULT_REPEATED_WRITE_THRESHOLD
+      slow_query_us = DEFAULT_SLOW_QUERY_US
+      min_samples = DEFAULT_MIN_SAMPLES
+      suppress = []
+      fail_on_slow = false
+      fail_on_repeated_write = false
+      allow_incomplete = false
+
+      parser = OptionParser.new do |o|
+        o.banner = "Usage: spin-profiler check [options] [PATH]"
+        o.on("-f", "--format FORMAT", "Output format: text or json (default: text)") { |v| format = v }
+        o.on("--pretty", "Pretty-print JSON output") { pretty = true }
+        o.on("--max-bytes N", Integer, "Maximum capture bytes to read") { |v| max_bytes = v }
+        o.on("--max-queries N", Integer, "Max non-transaction queries per request (deterministic CI budget)") { |v| max_queries = v }
+        o.on("--n-plus-one N", Integer, "Repeated read threshold per request (default: 3, 0 disables)") { |v| n_plus_one = v }
+        o.on("--repeated-write N", Integer, "Repeated write threshold per request (default: 3, 0 disables)") { |v| repeated_write = v }
+        o.on("--slow-query-us US", Integer, "Slow query advisory threshold in microseconds (default: 50000, 0 disables)") { |v| slow_query_us = v }
+        o.on("--slow-query-ms MS", Integer, "Slow query advisory threshold in milliseconds") { |v| slow_query_us = v * 1000 }
+        o.on("--min-samples N", Integer, "Minimum matching requests before warning (default: 1)") { |v| min_samples = v }
+        o.on("--suppress RULE", "Suppress diagnostic (statement:N, route:R, source:S, kind:K, operation:O)") { |v| suppress << v }
+        o.on("--fail-on-slow", "Treat slow_query timing warnings as exit-1 failures (advisory by default)") { fail_on_slow = true }
+        o.on("--fail-on-repeated-write", "Treat repeated_write warnings as exit-1 failures (advisory by default)") { fail_on_repeated_write = true }
+        o.on("--allow-incomplete", "Do not exit 3 on incomplete or truncated captures") { allow_incomplete = true }
+        o.on("-h", "--help", "Show help") do
+          @stdout.puts o
+          return 0
+        end
+      end
+
+      begin
+        parser.parse!(argv)
+      rescue OptionParser::ParseError => e
+        @stderr.puts "spin-profiler: #{e.message}"
+        return 2
+      end
+
+      unless format == "text" || format == "json"
+        @stderr.puts "spin-profiler: unsupported format '#{format}' (expected text or json)"
+        return 2
+      end
+
+      if max_bytes && max_bytes <= 0
+        @stderr.puts "spin-profiler: --max-bytes must be positive"
+        return 2
+      end
+
+      if max_queries && max_queries < 0
+        @stderr.puts "spin-profiler: --max-queries must be non-negative"
+        return 2
+      end
+
+      if n_plus_one < 0 || repeated_write < 0 || slow_query_us < 0 || min_samples < 1
+        @stderr.puts "spin-profiler: thresholds must be non-negative and --min-samples >= 1"
+        return 2
+      end
+
+      if argv.length > 1
+        @stderr.puts "spin-profiler: expected at most one capture file path"
+        return 2
+      end
+
+      path = argv[0]
+      report = if path.nil? || path == "-"
+                 if path.nil? && @stdin.respond_to?(:tty?) && @stdin.tty?
+                   @stderr.puts "spin-profiler: pass a capture file path or pipe JSONL on stdin"
+                   return 2
+                 end
+                 Report.from_io(@stdin, max_bytes: max_bytes)
+               else
+                 Report.from_file(path, max_bytes: max_bytes)
+               end
+
+      diag = report.diagnostics(
+        n_plus_one_threshold: n_plus_one,
+        repeated_write_threshold: repeated_write,
+        slow_query_us: slow_query_us,
+        min_samples: min_samples,
+        suppress: suppress
+      )
+
+      failures = []
+      advisory = []
+
+      if max_queries
+        report.requests.each do |req|
+          actual = req.query_samples.count { |q| !q.tx_control? }
+          if actual > max_queries
+            failures << {
+              "kind" => "query_budget",
+              "route" => req.route,
+              "method" => req.method,
+              "request_span" => req.span,
+              "actual" => actual,
+              "max" => max_queries,
+              "advice" => "Reduce query count to at most #{max_queries} for #{req.method} #{req.route}."
+            }
+          end
+        end
+      end
+
+      diag.diagnostics.each do |d|
+        h = d.to_h
+        is_failure = case d.kind
+                     when "possible_n_plus_one" then true
+                     when "slow_query" then fail_on_slow
+                     when "repeated_write" then fail_on_repeated_write
+                     else false
+                     end
+        if is_failure
+          failures << h
+        else
+          advisory << h
+        end
+      end
+
+      truncated = report.incomplete_count > 0 || report.total_dropped > 0 ||
+                  diag.dropped_groups > 0 || diag.dropped_warnings > 0
+
+      if report.event_count == 0
+        status = "missing"
+        exit_code = 2
+      elsif truncated && !allow_incomplete
+        status = "truncated"
+        exit_code = 3
+      elsif !failures.empty?
+        status = "fail"
+        exit_code = 1
+      else
+        status = "pass"
+        exit_code = 0
+      end
+
+      payload = {
+        "check_version" => CHECK_VERSION,
+        "event_schema" => SCHEMA,
+        "status" => status,
+        "exit_code" => exit_code,
+        "thresholds" => {
+          "max_queries" => max_queries,
+          "n_plus_one" => n_plus_one,
+          "repeated_write" => repeated_write,
+          "slow_query_us" => slow_query_us,
+          "min_samples" => min_samples,
+          "fail_on_slow" => fail_on_slow,
+          "fail_on_repeated_write" => fail_on_repeated_write
+        },
+        "summary" => {
+          "request_count" => report.requests.length,
+          "event_count" => report.event_count,
+          "incomplete_count" => report.incomplete_count,
+          "dropped_total" => report.total_dropped,
+          "dropped_groups" => diag.dropped_groups,
+          "dropped_warnings" => diag.dropped_warnings,
+          "suppressed" => diag.suppressed_count,
+          "transaction_controls" => diag.transaction_control_count,
+          "failure_count" => failures.length,
+          "advisory_count" => advisory.length
+        },
+        "failures" => failures,
+        "advisory" => advisory
+      }
+
+      if format == "json"
+        @stdout.puts(pretty ? JSON.pretty_generate(payload) : JSON.generate(payload))
+      else
+        failures.each do |f|
+          if f["kind"] == "query_budget"
+            @stdout.puts "[spin-profiler] FAIL query_budget #{f["method"]} #{f["route"]} actual=#{f["actual"]} max=#{f["max"]} | #{f["advice"]}"
+          else
+            @stdout.puts "[spin-profiler] FAIL #{format_diag_hash(f)}"
+          end
+        end
+        advisory.each do |a|
+          @stdout.puts "[spin-profiler] WARN #{format_diag_hash(a)}"
+        end
+        @stdout.puts "[spin-profiler] check: status=#{status} requests=#{report.requests.length} " \
+                     "failures=#{failures.length} advisory=#{advisory.length} " \
+                     "incomplete=#{report.incomplete_count} dropped=#{report.total_dropped}"
+      end
+      exit_code
+    rescue SystemCallError, IOError => e
+      @stderr.puts "spin-profiler: cannot read capture: #{e.message}"
+      2
+    end
+
+    def format_diag_hash(h)
+      stmt = h["statement"] ? "##{h["statement"]}" : "unknown"
+      fail_part = h["failed_count"] > 0 ? " failed=#{h["failed_count"]}" : ""
+      thresh_unit = h["kind"] == "slow_query" ? "#{h["threshold"]}us" : h["threshold"].to_s
+      "#{h["kind"]} #{h["method"]} #{h["route"]} stmt=#{stmt} op=#{h["operation"]} " \
+      "source=#{h["source"]} count=#{h["count"]}#{fail_part} total=#{h["total_us"]}us " \
+      "max=#{h["max_us"]}us threshold=#{thresh_unit} | #{h["advice"]}"
     end
   end
 end
