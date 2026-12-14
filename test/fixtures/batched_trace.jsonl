@@ -1,0 +1,9 @@
+# Synthetic batched trace: 1 list query + 1 batched IN lookup, zero warnings.
+{"v":1,"kind":"hello","run":"diag","pid":100,"lane":0,"span":0,"parent":0,"t":1,"name":"road:request,phase"}
+{"v":1,"kind":"hello","run":"diag","pid":100,"lane":0,"span":0,"parent":0,"t":2,"name":"spinoff:query,transaction,rows,phase"}
+{"v":1,"kind":"request.start","run":"diag","pid":100,"lane":1,"span":1,"parent":0,"t":100,"method":"GET","route":"/workshops"}
+{"v":1,"kind":"query.start","run":"diag","pid":100,"lane":1,"span":2,"parent":1,"t":200,"operation":"select","statement":1,"cache":"hit","source":"app/workshops.rb:12"}
+{"v":1,"kind":"query.finish","run":"diag","pid":100,"lane":1,"span":2,"parent":1,"t":700,"dur":500,"operation":"select","statement":1,"rows":5,"cache":"hit","source":"app/workshops.rb:12","outcome":"ok"}
+{"v":1,"kind":"query.start","run":"diag","pid":100,"lane":1,"span":3,"parent":1,"t":800,"operation":"select","statement":5,"cache":"hit","source":"app/workshops.rb:28"}
+{"v":1,"kind":"query.finish","run":"diag","pid":100,"lane":1,"span":3,"parent":1,"t":2000,"dur":1200,"operation":"select","statement":5,"rows":5,"cache":"hit","source":"app/workshops.rb:28","outcome":"ok"}
+{"v":1,"kind":"request.finish","run":"diag","pid":100,"lane":1,"span":1,"parent":0,"t":2200,"dur":2100,"method":"GET","route":"/workshops","status":200,"outcome":"ok"}

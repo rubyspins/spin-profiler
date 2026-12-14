@@ -66,9 +66,11 @@ The sink enforces it, whatever a host passes: method in the HTTP set else `OTHER
 - **Opt-in local storage**: `capture_path` is off by default; when set, writes `0600` JSONL with bounded size rotation (`max_file_bytes`, `max_files`) and disables cleanly on unwritable paths.
 - **Clock**: injectable (`Clock#now_us`); tests use a fixed step.
 
-## Report schema (`report_version: 1`)
+## Report and check schemas (`report_version: 1`, `check_version: 1`)
 
 `spin-profiler report --format json` and `Sink#to_report_json` emit `report_version: 1` and `event_schema: 1` with `summary` (counts, orphans, drops), `requests`, and `standalone`. Only observed phases appear (no invented phase times); phase `exclusive_us` and request `queries.duration_us` use exact interval union (`queries.inclusive_us` is also labeled).
+
+`spin-profiler check` emits `check_version: 1` with deterministic per-request query count budgets (`--max-queries`), per-request N+1 grouping by `(statement, source)` (`possible_n_plus_one`, excluding overflow statement IDs `<= 0` and transaction control verbs), separate `repeated_write` and advisory `slow_query` warnings, and bounded cardinality (`max_groups`, `max_warnings`). Exit codes: `0` pass (advisory timing warnings do not fail by default), `1` deterministic violation, `2` usage/missing capture, `3` incomplete/truncated capture. Missing source sites render as `"unavailable"`.
 
 ## Support matrix
 

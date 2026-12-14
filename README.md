@@ -35,12 +35,25 @@ To disable: omit the dev entry point (or unset `SPIN_PROFILER` as in [examples/d
 
 For native Spinel builds, select the dev entry point at build time using literal `require "spin_profiler"` (see [examples/report_native.rb](examples/report_native.rb)).
 
-## CLI report (CRuby)
+## CLI report and check (CRuby)
 
 ```sh
 spin-profiler report tmp/profile.jsonl
 spin-profiler report --format json tmp/profile.jsonl
+spin-profiler check --max-queries 5 tmp/profile.jsonl
+spin-profiler check --format json tmp/profile.jsonl
 ```
+
+`check` exit codes: `0` pass (timing warnings are advisory by default), `1` deterministic budget/N+1 failure (or `--fail-on-slow` / `--fail-on-repeated-write`), `2` usage/unreadable/missing capture, `3` incomplete or truncated capture (override with `--allow-incomplete`).
+
+## Performance assertions (opt-in)
+
+```ruby
+SpinProfiler.assert_queries(sink, max: 3) { ... }
+SpinProfiler.assert_no_n_plus_one(sink, threshold: 3) { ... }
+```
+
+Disabled (`nil` sink), missing (unattached/detached), and truncated captures raise `SpinProfiler::CaptureError` instead of passing silently. Enable relative project source attribution on CRuby with `capture_source: true` (off by default), or pass explicit labels with `SpinProfiler.with_source("app/file.rb:12") { ... }` on both CRuby and native.
 
 ## Verify
 
@@ -48,4 +61,5 @@ spin-profiler report --format json tmp/profile.jsonl
 bundle exec rake test
 "$SPINEL_ROOT/bin/spinel" --strict-require examples/observer.rb -o build/observer && build/observer
 "$SPINEL_ROOT/bin/spinel" --strict-require -I lib examples/report_native.rb -o build/report_native && build/report_native
+"$SPINEL_ROOT/bin/spinel" --strict-require -I lib examples/diagnostics_native.rb -o build/diagnostics_native && build/diagnostics_native
 ```
