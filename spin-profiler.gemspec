@@ -1,0 +1,14 @@
+# frozen_string_literal: true
+
+require_relative "lib/spin_profiler"
+
+Gem::Specification.new do |spec|
+  spec.name = "spin-profiler"
+  spec.version = SpinProfiler::VERSION
+  spec.authors = ["Ruby Spins"]
+  spec.summary = "Experimental local request and query profiler for Road and Spinoff."
+  spec.license = "MIT"
+  spec.required_ruby_version = ">= 3.2"
+  spec.files = ["README.md", "docs/events.md", *Dir.glob("lib/**/*.rb", base: __dir__).sort]
+  spec.require_paths = ["lib"]
+end

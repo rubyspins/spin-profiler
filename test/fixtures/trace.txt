@@ -1,0 +1,80 @@
+# request
+{"v":1,"kind":"hello","run":"r1","pid":0,"lane":0,"span":0,"parent":0,"t":10,"name":"road:request,phase"}
+{"v":1,"kind":"hello","run":"r1","pid":0,"lane":0,"span":0,"parent":0,"t":20,"name":"spinoff:query,transaction,rows"}
+{"v":1,"kind":"request.start","run":"r1","pid":0,"lane":1,"span":1,"parent":0,"t":30,"method":"GET","route":"/workshops/:id"}
+{"v":1,"kind":"phase.start","run":"r1","pid":0,"lane":1,"span":2,"parent":1,"t":40,"name":"filters"}
+{"v":1,"kind":"phase.finish","run":"r1","pid":0,"lane":1,"span":2,"parent":1,"t":50,"dur":10,"name":"filters","outcome":"ok"}
+{"v":1,"kind":"phase.start","run":"r1","pid":0,"lane":1,"span":3,"parent":1,"t":60,"name":"handler"}
+{"v":1,"kind":"query.start","run":"r1","pid":0,"lane":1,"span":4,"parent":3,"t":70,"operation":"select","statement":1,"cache":"miss","source":"app/routes.rb:12"}
+{"v":1,"kind":"query.finish","run":"r1","pid":0,"lane":1,"span":4,"parent":3,"t":80,"dur":10,"operation":"select","statement":1,"rows":1,"cache":"miss","source":"app/routes.rb:12","outcome":"ok"}
+{"v":1,"kind":"query.start","run":"r1","pid":0,"lane":1,"span":5,"parent":3,"t":90,"operation":"select","statement":1,"cache":"hit","source":"app/routes.rb:12"}
+{"v":1,"kind":"query.finish","run":"r1","pid":0,"lane":1,"span":5,"parent":3,"t":100,"dur":10,"operation":"select","statement":1,"rows":1,"cache":"hit","source":"app/routes.rb:12","outcome":"ok"}
+{"v":1,"kind":"transaction.start","run":"r1","pid":0,"lane":1,"span":6,"parent":3,"t":110,"depth":1,"source":"app/routes.rb:20"}
+{"v":1,"kind":"query.start","run":"r1","pid":0,"lane":1,"span":7,"parent":6,"t":120,"operation":"update","statement":2,"cache":"miss"}
+{"v":1,"kind":"query.finish","run":"r1","pid":0,"lane":1,"span":7,"parent":6,"t":130,"dur":10,"operation":"update","statement":2,"rows":1,"cache":"miss","outcome":"ok"}
+{"v":1,"kind":"transaction.start","run":"r1","pid":0,"lane":1,"span":8,"parent":6,"t":140,"depth":2}
+{"v":1,"kind":"query.start","run":"r1","pid":0,"lane":1,"span":9,"parent":8,"t":150,"operation":"insert","statement":3,"cache":"miss"}
+{"v":1,"kind":"query.finish","run":"r1","pid":0,"lane":1,"span":9,"parent":8,"t":160,"dur":10,"operation":"insert","statement":3,"cache":"miss","outcome":"error"}
+{"v":1,"kind":"transaction.finish","run":"r1","pid":0,"lane":1,"span":8,"parent":6,"t":170,"dur":30,"depth":2,"outcome":"rollback"}
+{"v":1,"kind":"transaction.finish","run":"r1","pid":0,"lane":1,"span":6,"parent":3,"t":180,"dur":70,"depth":1,"source":"app/routes.rb:20","outcome":"ok"}
+{"v":1,"kind":"phase.finish","run":"r1","pid":0,"lane":1,"span":3,"parent":1,"t":190,"dur":130,"name":"handler","outcome":"ok"}
+{"v":1,"kind":"request.finish","run":"r1","pid":0,"lane":1,"span":1,"parent":0,"t":200,"dur":170,"method":"GET","route":"/workshops/:id","status":200,"outcome":"ok"}
+# dropped=0 orphans=0 skipped=0 errors=0
+# standalone
+{"v":1,"kind":"hello","run":"r2","pid":0,"lane":0,"span":0,"parent":0,"t":10,"name":"road:request,phase"}
+{"v":1,"kind":"hello","run":"r2","pid":0,"lane":0,"span":0,"parent":0,"t":20,"name":"spinoff:query,transaction,rows"}
+{"v":1,"kind":"request.start","run":"r2","pid":0,"lane":1,"span":1,"parent":0,"t":30,"method":"OTHER","route":"(unmatched)"}
+{"v":1,"kind":"request.finish","run":"r2","pid":0,"lane":1,"span":1,"parent":0,"t":40,"dur":10,"method":"OTHER","route":"(unmatched)","status":404,"outcome":"ok"}
+{"v":1,"kind":"transaction.start","run":"r2","pid":0,"lane":1,"span":2,"parent":0,"t":50,"depth":1}
+{"v":1,"kind":"query.start","run":"r2","pid":0,"lane":1,"span":3,"parent":2,"t":60,"operation":"select","statement":4,"cache":"unknown"}
+{"v":1,"kind":"query.finish","run":"r2","pid":0,"lane":1,"span":3,"parent":2,"t":70,"dur":10,"operation":"select","statement":4,"cache":"unknown","outcome":"ok"}
+{"v":1,"kind":"transaction.finish","run":"r2","pid":0,"lane":1,"span":2,"parent":0,"t":80,"dur":30,"depth":1,"outcome":"ok"}
+{"v":1,"kind":"query.start","run":"r2","pid":0,"lane":1,"span":4,"parent":0,"t":90,"operation":"other","statement":5,"cache":"hit"}
+{"v":1,"kind":"query.finish","run":"r2","pid":0,"lane":1,"span":4,"parent":0,"t":100,"dur":10,"operation":"other","statement":5,"rows":0,"cache":"hit","outcome":"ok"}
+# dropped=0 orphans=0 skipped=0 errors=0
+# callback error
+{"v":1,"kind":"hello","run":"boom","pid":0,"lane":0,"span":0,"parent":0,"t":10,"name":"road:request,phase"}
+{"v":1,"kind":"hello","run":"boom","pid":0,"lane":0,"span":0,"parent":0,"t":20,"name":"spinoff:query,transaction,rows"}
+{"v":1,"kind":"request.start","run":"boom","pid":0,"lane":1,"span":1,"parent":0,"t":30,"method":"GET","route":"/x"}
+{"v":1,"kind":"request.finish","run":"boom","pid":0,"lane":1,"span":1,"parent":0,"t":40,"dur":10,"method":"GET","route":"/x","status":200,"outcome":"ok"}
+# dropped=0 orphans=1 skipped=0 errors=0
+# host_errors=1
+# replace a
+{"v":1,"kind":"hello","run":"a","pid":0,"lane":0,"span":0,"parent":0,"t":10,"name":"road:request,phase"}
+{"v":1,"kind":"request.start","run":"a","pid":0,"lane":1,"span":1,"parent":0,"t":20,"method":"GET","route":"/swap"}
+{"v":1,"kind":"request.finish","run":"a","pid":0,"lane":1,"span":1,"parent":0,"t":30,"dur":10,"method":"GET","route":"/swap","status":200,"outcome":"ok"}
+# dropped=0 orphans=0 skipped=0 errors=0
+# replace b
+{"v":1,"kind":"hello","run":"b","pid":0,"lane":0,"span":0,"parent":0,"t":10,"name":"road:request,phase"}
+{"v":1,"kind":"request.start","run":"b","pid":0,"lane":1,"span":1,"parent":0,"t":20,"method":"GET","route":"/after"}
+{"v":1,"kind":"request.finish","run":"b","pid":0,"lane":1,"span":1,"parent":0,"t":30,"dur":10,"method":"GET","route":"/after","status":200,"outcome":"ok"}
+# dropped=0 orphans=0 skipped=0 errors=0
+# detach a
+{"v":1,"kind":"hello","run":"c","pid":0,"lane":0,"span":0,"parent":0,"t":10,"name":"road:request,phase"}
+{"v":1,"kind":"request.start","run":"c","pid":0,"lane":1,"span":1,"parent":0,"t":20,"method":"GET","route":"/detach"}
+{"v":1,"kind":"request.finish","run":"c","pid":0,"lane":1,"span":1,"parent":0,"t":30,"dur":10,"method":"GET","route":"/detach","status":200,"outcome":"ok"}
+# dropped=0 orphans=0 skipped=0 errors=0
+# incomplete
+{"v":1,"kind":"request.start","run":"d","pid":0,"lane":1,"span":1,"parent":0,"t":10,"method":"GET","route":"/abandoned"}
+{"v":1,"kind":"query.start","run":"d","pid":0,"lane":1,"span":2,"parent":1,"t":20,"operation":"select","statement":7,"cache":"miss"}
+{"v":1,"kind":"query.finish","run":"d","pid":0,"lane":1,"span":2,"parent":1,"t":30,"dur":10,"operation":"select","statement":7,"rows":1,"cache":"miss","outcome":"ok"}
+{"v":1,"kind":"request.finish","run":"d","pid":0,"lane":1,"span":1,"parent":0,"t":40,"dur":30,"method":"GET","route":"/abandoned","outcome":"incomplete"}
+# dropped=0 orphans=1 skipped=0 errors=0
+# dropped
+{"v":1,"kind":"request.start","run":"e","pid":0,"lane":1,"span":2,"parent":0,"t":30,"method":"GET","route":"/n"}
+{"v":1,"kind":"request.finish","run":"e","pid":0,"lane":1,"span":2,"parent":0,"t":40,"dur":10,"method":"GET","route":"/n","status":200,"outcome":"ok"}
+{"v":1,"kind":"request.start","run":"e","pid":0,"lane":1,"span":3,"parent":0,"t":50,"method":"GET","route":"/n"}
+{"v":1,"kind":"request.finish","run":"e","pid":0,"lane":1,"span":3,"parent":0,"t":60,"dur":10,"method":"GET","route":"/n","status":200,"outcome":"ok"}
+# dropped=2 orphans=0 skipped=0 errors=0
+# recursion
+{"v":1,"kind":"hello","run":"chatty","pid":0,"lane":0,"span":0,"parent":0,"t":10,"name":"road:request,phase"}
+{"v":1,"kind":"hello","run":"chatty","pid":0,"lane":0,"span":0,"parent":0,"t":20,"name":"spinoff:query,transaction,rows"}
+{"v":1,"kind":"request.start","run":"chatty","pid":0,"lane":1,"span":1,"parent":0,"t":30,"method":"GET","route":"/chatty"}
+{"v":1,"kind":"request.finish","run":"chatty","pid":0,"lane":1,"span":1,"parent":0,"t":40,"dur":10,"method":"GET","route":"/chatty","status":200,"outcome":"ok"}
+# dropped=0 orphans=0 skipped=2 errors=0
+# allowlist
+{"v":1,"kind":"request.start","run":"g","pid":0,"lane":1,"span":1,"parent":0,"t":10,"method":"GET","route":"/users/:id"}
+{"v":1,"kind":"query.start","run":"g","pid":0,"lane":1,"span":2,"parent":1,"t":20,"operation":"other","statement":1,"cache":"unknown"}
+{"v":1,"kind":"query.finish","run":"g","pid":0,"lane":1,"span":2,"parent":1,"t":30,"dur":10,"operation":"other","statement":1,"rows":1,"cache":"unknown","outcome":"unknown"}
+{"v":1,"kind":"request.finish","run":"g","pid":0,"lane":1,"span":1,"parent":0,"t":40,"dur":30,"method":"GET","route":"/users/:id","status":200,"outcome":"ok"}
+# dropped=0 orphans=0 skipped=0 errors=0
