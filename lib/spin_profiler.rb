@@ -64,7 +64,7 @@ module SpinProfiler
   rescue StandardError
     ""
   end
-  VERSION = "0.0.2"
+  VERSION = "0.0.3"
   SCHEMA = 1
   REPORT_VERSION = 1
 
@@ -1347,6 +1347,7 @@ module SpinProfiler
     end
 
     def guard
+      check_fork!
       if RUBY_ENGINE == "spinel"
         if @busy
           @skipped += 1
@@ -1362,7 +1363,6 @@ module SpinProfiler
         end
         nil
       else
-        check_fork!
         if Thread.current[@busy_key]
           @mutex.synchronize { @skipped += 1 }
           return nil

@@ -55,3 +55,4 @@ jobs:
           "$SPINEL_ROOT/bin/spinel" --strict-require examples/observer.rb -o build/observer && build/observer
           "$SPINEL_ROOT/bin/spinel" --strict-require -I lib examples/report_native.rb -o build/report_native && build/report_native
           "$SPINEL_ROOT/bin/spinel" --strict-require -I lib examples/diagnostics_native.rb -o build/diagnostics_native && build/diagnostics_native
+          "$SPINEL_ROOT/bin/spinel" --strict-require -I lib examples/fork_native.rb -o build/fork_native && build/fork_native
