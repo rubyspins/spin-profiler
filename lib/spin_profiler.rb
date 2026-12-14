@@ -1,7 +1,69 @@
 # Experimental. Contract v1: see docs/events.md. No dependencies, no metaprogramming.
 require_relative "spin_profiler/capture_writer"
+require_relative "spin_profiler/diagnostics"
+require_relative "spin_profiler/assertions"
 
 module SpinProfiler
+  SOURCE_STACK = []
+  LIB_PREFIX = RUBY_ENGINE == "spinel" ? "" : (File.expand_path("spin_profiler", __dir__) + "/")
+  LIB_FILE = RUBY_ENGINE == "spinel" ? "" : File.expand_path(__FILE__)
+
+  # Explicit source label scope (works on both CRuby and native Spinel).
+  def self.with_source(label)
+    cleaned = Sanitize.source_ok(label)
+    if RUBY_ENGINE == "spinel"
+      SOURCE_STACK << cleaned
+      begin
+        yield
+      ensure
+        SOURCE_STACK.pop
+      end
+    else
+      stack = (Thread.current[:__spin_profiler_sources] ||= [])
+      stack << cleaned
+      begin
+        yield
+      ensure
+        stack.pop
+        Thread.current[:__spin_profiler_sources] = nil if stack.empty?
+      end
+    end
+  end
+
+  def self.current_source_label
+    if RUBY_ENGINE == "spinel"
+      SOURCE_STACK.empty? ? "" : SOURCE_STACK.last
+    else
+      stack = Thread.current[:__spin_profiler_sources]
+      (stack.nil? || stack.empty?) ? "" : stack.last
+    end
+  end
+
+  # Opt-in CRuby application frame attribution (never returns absolute paths or arguments).
+  def self.capture_app_source(app_root)
+    return "" if RUBY_ENGINE == "spinel"
+    root = app_root.nil? || app_root.empty? ? Dir.pwd : app_root
+    prefix = root.end_with?("/") ? root : root + "/"
+    locs = caller_locations(2, 40)
+    return "" if locs.nil?
+    i = 0
+    while i < locs.length
+      loc = locs[i]
+      path = loc.absolute_path || loc.path
+      if path && path.start_with?(prefix) &&
+         path != LIB_FILE && !path.start_with?(LIB_PREFIX) &&
+         !path.include?("/lib/spinoff") && !path.include?("/lib/road") &&
+         !path.include?("/gems/")
+        rel = path[prefix.length, path.length - prefix.length]
+        cleaned = Sanitize.source_ok("#{rel}:#{loc.lineno}")
+        return cleaned unless cleaned.empty?
+      end
+      i += 1
+    end
+    ""
+  rescue StandardError
+    ""
+  end
   VERSION = "0.0.1"
   SCHEMA = 1
   REPORT_VERSION = 1
@@ -351,11 +413,12 @@ module SpinProfiler
     attr_reader :run, :pid, :lane, :span, :parent, :method, :route, :status, :outcome,
                 :incomplete, :elapsed_us, :phases, :query_count, :query_duration_us,
                 :query_inclusive_us, :slowest_query_id, :slowest_query_us,
-                :transaction_count, :dropped_spans
+                :transaction_count, :dropped_spans, :query_samples
 
     def initialize(run, pid, lane, span, parent, method, route, status, outcome, incomplete,
                    elapsed_us, phases, query_count, query_duration_us, query_inclusive_us,
-                   slowest_query_id, slowest_query_us, transaction_count, dropped_spans)
+                   slowest_query_id, slowest_query_us, transaction_count, dropped_spans,
+                   query_samples = nil)
       @run = run
       @pid = pid
       @lane = lane
@@ -375,6 +438,7 @@ module SpinProfiler
       @slowest_query_us = slowest_query_us
       @transaction_count = transaction_count
       @dropped_spans = dropped_spans
+      @query_samples = query_samples.nil? ? [] : query_samples
     end
 
     def incomplete? = @incomplete
@@ -627,7 +691,7 @@ module SpinProfiler
   class ActiveRequest
     attr_reader :span, :parent, :lane, :method, :route, :start_t, :phase_records,
                 :query_count, :query_inclusive_us, :slowest_query_id, :slowest_query_us,
-                :transaction_count
+                :transaction_count, :query_samples
     attr_accessor :spans_recorded, :dropped_spans, :incomplete
 
     def initialize(span, parent, lane, method, route, start_t)
@@ -641,6 +705,7 @@ module SpinProfiler
       @dropped_spans = 0
       @incomplete = false
       @phase_records = []
+      @query_samples = []
       @query_count = 0
       @query_inclusive_us = 0
       @first_q_start = 0
@@ -655,8 +720,9 @@ module SpinProfiler
       @phase_records << PhaseRecord.new(name, start_t, end_t, self_us)
     end
 
-    def add_query(statement, start_t, end_t)
+    def add_query(statement, start_t, end_t, operation = "other", source = "", outcome = "ok", rows = -1)
       dur = end_t > start_t ? end_t - start_t : 0
+      @query_samples << QuerySample.new(statement, operation, source, dur, outcome, rows)
       if @query_count == 0
         @first_q_start = start_t
         @first_q_end = end_t
@@ -693,7 +759,8 @@ module SpinProfiler
       RequestReport.new(
         run, pid, @lane, @span, @parent, @method, @route, status, outcome, inc,
         elapsed, phases, @query_count, q_dur, @query_inclusive_us,
-        @slowest_query_id, @slowest_query_us, @transaction_count, @dropped_spans
+        @slowest_query_id, @slowest_query_us, @transaction_count, @dropped_spans,
+        @query_samples
       )
     end
 
@@ -834,13 +901,14 @@ module SpinProfiler
 
   # Open spans and active request stack of one worker (thread or fiber).
   class Lane
-    attr_reader :id, :stack, :requests
+    attr_reader :id, :stack, :requests, :scopes
     attr_accessor :next_span, :standalone
 
     def initialize(id)
       @id = id
       @stack = []
       @requests = []
+      @scopes = []
       @standalone = nil
       @next_span = 1
     end
@@ -849,10 +917,10 @@ module SpinProfiler
   # The one optional observer a host holds. It owns correlation: hosts pass only
   # allowlisted scalars, never requests, statements, SQL or handles.
   class Sink
-    attr_reader :run, :pid, :orphans, :skipped, :internal_errors, :write_errors,
+    attr_reader :run, :pid, :capacity, :orphans, :skipped, :internal_errors, :write_errors,
                 :dropped_spans, :dropped_routes, :dropped_statements, :export_dropped,
                 :max_requests, :max_spans_per_request, :max_routes, :max_statements,
-                :max_export_bytes
+                :max_export_bytes, :capture_source
 
     def initialize(clock = Clock.new, run = "run", pid = 0, capacity = DEFAULT_CAPACITY,
                    max_requests: DEFAULT_MAX_REQUESTS,
@@ -863,7 +931,9 @@ module SpinProfiler
                    report_io: nil,
                    capture_path: nil,
                    max_file_bytes: CaptureWriter::DEFAULT_MAX_BYTES,
-                   max_files: CaptureWriter::DEFAULT_MAX_FILES)
+                   max_files: CaptureWriter::DEFAULT_MAX_FILES,
+                   capture_source: false,
+                   app_root: nil)
       @clock = clock
       @run = Sanitize.run_id(run)
       @pid = Sanitize.int_or(pid, 0)
@@ -875,6 +945,10 @@ module SpinProfiler
       @max_export_bytes = Sanitize.int_or(max_export_bytes, DEFAULT_MAX_EXPORT_BYTES)
       @report_io = report_io
       @capture_writer = capture_path ? CaptureWriter.new(capture_path, max_file_bytes, max_files) : nil
+      @capture_source = capture_source == true
+      @app_root = app_root
+      @attached = false
+      @detached = false
       @origin = clock.now_us
       @event_ring = EventRing.new(@capacity)
       @request_ring = RequestRing.new(@max_requests)
@@ -897,6 +971,70 @@ module SpinProfiler
         @mutex = Mutex.new
         @busy_key = :"__spin_profiler_busy_#{object_id}"
       end
+    end
+
+    def attached? = @attached
+    def detached? = @detached
+
+    def mark_attached
+      sync do
+        @attached = true
+        @detached = false
+      end
+      self
+    end
+
+    def mark_detached
+      sync { @detached = true }
+      self
+    end
+
+    def begin_scope
+      check_fork!
+      scope = nil
+      sync do
+        ln = lane
+        scope = ScopeCapture.new(@event_ring.dropped, @dropped_spans)
+        ln.scopes << scope
+      end
+      scope
+    end
+
+    def end_scope(scope)
+      check_fork!
+      sync do
+        ln = lane
+        idx = ln.scopes.length - 1
+        while idx >= 0
+          if ln.scopes[idx].equal?(scope)
+            ln.scopes.delete_at(idx)
+            break
+          end
+          idx -= 1
+        end
+        scope.dropped_events = @event_ring.dropped - scope.start_dropped_events
+        scope.dropped_spans = @dropped_spans - scope.start_dropped_spans
+      end
+      scope
+    end
+
+    def diagnostics(n_plus_one_threshold: DEFAULT_N_PLUS_ONE_THRESHOLD,
+                    repeated_write_threshold: DEFAULT_REPEATED_WRITE_THRESHOLD,
+                    slow_query_us: DEFAULT_SLOW_QUERY_US,
+                    min_samples: DEFAULT_MIN_SAMPLES,
+                    suppress: nil,
+                    max_groups: DEFAULT_MAX_DIAGNOSTIC_GROUPS,
+                    max_warnings: DEFAULT_MAX_DIAGNOSTIC_WARNINGS)
+      Diagnostics.analyze(
+        requests,
+        n_plus_one_threshold: n_plus_one_threshold,
+        repeated_write_threshold: repeated_write_threshold,
+        slow_query_us: slow_query_us,
+        min_samples: min_samples,
+        suppress: suppress,
+        max_groups: max_groups,
+        max_warnings: max_warnings
+      )
     end
 
     def dropped
@@ -975,6 +1113,8 @@ module SpinProfiler
       guard do
         ev = nil
         sync do
+          @attached = true
+          @detached = false
           e = Event.new("hello", 0, 0, 0, elapsed)
           e.fill("", "", Sanitize.hello_name(host, capabilities), 0, "", -1, -1, "", 0, "", "")
           store_event(e)
@@ -1021,11 +1161,11 @@ module SpinProfiler
     def query_start(statement, operation, cache, source)
       guard do
         ev = nil
+        src = resolve_source(source)
         sync do
           op = Sanitize.operation_ok(operation)
           c = Sanitize.cache_ok(cache)
           stmt = cap_statement(Sanitize.int_or(statement, -1))
-          src = (source.is_a?(String) && !source.empty?) ? Sanitize.source_ok(source) : ""
           ev = open_span("query", "", "", "", op, stmt, c, 0, src)
         end
         on_event(ev) if ev
@@ -1043,10 +1183,10 @@ module SpinProfiler
     def transaction_start(depth, source)
       guard do
         ev = nil
+        src = resolve_source(source)
         sync do
           d = Sanitize.int_or(depth, 1)
           d = 1 if d < 1
-          src = (source.is_a?(String) && !source.empty?) ? Sanitize.source_ok(source) : ""
           ev = open_span("transaction", "", "", "", "", -1, "", d, src)
         end
         on_event(ev) if ev
@@ -1258,12 +1398,58 @@ module SpinProfiler
     def prune_idle_lanes
       idle_key = nil
       @lanes.each do |k, ln|
-        if ln.stack.empty? && ln.requests.empty? && ln.standalone.nil?
+        if ln.stack.empty? && ln.requests.empty? && ln.scopes.empty? && ln.standalone.nil?
           idle_key = k
           break
         end
       end
       @lanes.delete(idle_key) unless idle_key.nil?
+    end
+
+    def resolve_source(source)
+      if source.is_a?(String) && !source.empty?
+        return Sanitize.source_ok(source)
+      end
+      explicit = SpinProfiler.current_source_label
+      return explicit unless explicit.empty?
+      return SpinProfiler.capture_app_source(@app_root) if @capture_source
+      ""
+    end
+
+    def notify_scopes_event(ln)
+      return if ln.scopes.empty?
+      i = 0
+      while i < ln.scopes.length
+        ln.scopes[i].record_event
+        i += 1
+      end
+    end
+
+    def notify_scopes_incomplete(ln)
+      return if ln.scopes.empty?
+      i = 0
+      while i < ln.scopes.length
+        ln.scopes[i].incomplete = true
+        i += 1
+      end
+    end
+
+    def notify_scopes_query(ln, sample, in_request)
+      return if ln.scopes.empty?
+      i = 0
+      while i < ln.scopes.length
+        ln.scopes[i].record_query(sample, in_request)
+        i += 1
+      end
+    end
+
+    def notify_scopes_request(ln, req)
+      return if ln.scopes.empty?
+      i = 0
+      while i < ln.scopes.length
+        ln.scopes[i].record_request(req)
+        i += 1
+      end
     end
 
     def cap_route(route)
@@ -1344,6 +1530,7 @@ module SpinProfiler
       e = Event.new(kind + ".start", ln.id, id, parent, t)
       e.fill(method, route, name, 0, operation, statement, -1, cache, depth, source, "")
       store_event(e)
+      notify_scopes_event(ln)
       e
     end
 
@@ -1371,6 +1558,7 @@ module SpinProfiler
             e.fill(o.method, o.route, o.name, status, o.operation, o.statement, rows, o.cache, o.depth, o.source, out_ok)
             e.dur = dur
             store_event(e)
+            notify_scopes_event(ln)
             single_ev = e
 
             if o.kind == "request"
@@ -1378,16 +1566,20 @@ module SpinProfiler
               if req
                 single_req = req.finalize(@run, @pid, status, out_ok, t)
                 @request_ring.push(single_req)
+                notify_scopes_request(ln, single_req)
               end
             else
               cur_req = ln.requests.last
+              if o.kind == "query" && !ln.scopes.empty?
+                notify_scopes_query(ln, QuerySample.new(o.statement, o.operation, o.source, dur, out_ok, rows), !cur_req.nil?)
+              end
               if cur_req
                 if o.kind == "phase"
                   child_us = IntervalUnion.length(o.child_intervals, o.t, t)
                   self_us = dur > child_us ? dur - child_us : 0
                   cur_req.add_phase(o.name, o.t, t, self_us)
                 elsif o.kind == "query"
-                  cur_req.add_query(o.statement, o.t, t)
+                  cur_req.add_query(o.statement, o.t, t, o.operation, o.source, out_ok, rows)
                 elsif o.kind == "transaction"
                   cur_req.add_transaction
                 end
@@ -1459,6 +1651,8 @@ module SpinProfiler
       e.fill(o.method, o.route, o.name, status, o.operation, o.statement, rows, o.cache, o.depth, o.source, outcome)
       e.dur = dur
       store_event(e)
+      notify_scopes_event(ln)
+      notify_scopes_incomplete(ln) if outcome == "incomplete"
       events_out << e
 
       if o.kind == "request"
@@ -1466,10 +1660,14 @@ module SpinProfiler
         if req
           rep = req.finalize(@run, @pid, status, outcome, t)
           @request_ring.push(rep)
+          notify_scopes_request(ln, rep)
           reqs_out << rep
         end
       else
         cur_req = ln.requests.last
+        if o.kind == "query" && !ln.scopes.empty?
+          notify_scopes_query(ln, QuerySample.new(o.statement, o.operation, o.source, dur, outcome, rows), !cur_req.nil?)
+        end
         if cur_req
           cur_req.incomplete = true if outcome == "incomplete"
           if o.kind == "phase"
@@ -1477,7 +1675,7 @@ module SpinProfiler
             self_us = dur > child_us ? dur - child_us : 0
             cur_req.add_phase(o.name, o.t, t, self_us)
           elsif o.kind == "query"
-            cur_req.add_query(o.statement, o.t, t)
+            cur_req.add_query(o.statement, o.t, t, o.operation, o.source, outcome, rows)
           elsif o.kind == "transaction"
             cur_req.add_transaction
           end
@@ -1567,7 +1765,9 @@ module SpinProfiler
                    report_io: nil,
                    capture_path: nil,
                    max_file_bytes: CaptureWriter::DEFAULT_MAX_BYTES,
-                   max_files: CaptureWriter::DEFAULT_MAX_FILES)
+                   max_files: CaptureWriter::DEFAULT_MAX_FILES,
+                   capture_source: false,
+                   app_root: nil)
       resolved_pid = pid.nil? ? (RUBY_ENGINE == "spinel" ? 0 : Process.pid) : pid
       super(
         clock, run, resolved_pid, capacity,
@@ -1579,13 +1779,16 @@ module SpinProfiler
         report_io: report_io,
         capture_path: capture_path,
         max_file_bytes: max_file_bytes,
-        max_files: max_files
+        max_files: max_files,
+        capture_source: capture_source,
+        app_root: app_root
       )
     end
   end
 
   # Explicit boot-time attachment to Road, Spinoff, or both. Never attaches implicitly.
   def self.attach(sink, road: nil, db: nil, dbs: nil)
+    sink.mark_attached if sink
     road.observer = sink unless road.nil?
     db.observer = sink unless db.nil?
     unless dbs.nil?
@@ -1612,6 +1815,7 @@ module SpinProfiler
     unless sink.nil?
       sink.close_open if close_open
       sink.close
+      sink.mark_detached
     end
     nil
   end
