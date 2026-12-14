@@ -10,7 +10,7 @@ Gem::Specification.new do |spec|
   spec.license = "MIT"
   spec.required_ruby_version = ">= 3.2"
   spec.files = [
-    "README.md",
+    "README.md", "LICENSE",
     "docs/events.md",
     "exe/spin-profiler",
     *Dir.glob("lib/**/*.rb", base: __dir__).sort
