@@ -1,0 +1,27 @@
+# Synthetic Workshop Desk capture fixture (for CLI tests and task 19 comparison until 15/16 land).
+{"v":1,"kind":"hello","run":"desk-dev","pid":4201,"lane":0,"span":0,"parent":0,"t":5,"name":"road:request,phase"}
+{"v":1,"kind":"hello","run":"desk-dev","pid":4201,"lane":0,"span":0,"parent":0,"t":8,"name":"spinoff:query,transaction,rows"}
+{"v":1,"kind":"request.start","run":"desk-dev","pid":4201,"lane":1,"span":1,"parent":0,"t":100,"method":"GET","route":"/workshops"}
+{"v":1,"kind":"phase.start","run":"desk-dev","pid":4201,"lane":1,"span":2,"parent":1,"t":115,"name":"filters"}
+{"v":1,"kind":"phase.finish","run":"desk-dev","pid":4201,"lane":1,"span":2,"parent":1,"t":140,"dur":25,"name":"filters","outcome":"ok"}
+{"v":1,"kind":"phase.start","run":"desk-dev","pid":4201,"lane":1,"span":3,"parent":1,"t":150,"name":"handler"}
+{"v":1,"kind":"query.start","run":"desk-dev","pid":4201,"lane":1,"span":4,"parent":3,"t":160,"operation":"select","statement":1,"cache":"miss","source":"road/desk.rb:42"}
+{"v":1,"kind":"query.finish","run":"desk-dev","pid":4201,"lane":1,"span":4,"parent":3,"t":410,"dur":250,"operation":"select","statement":1,"rows":12,"cache":"miss","source":"road/desk.rb:42","outcome":"ok"}
+{"v":1,"kind":"phase.finish","run":"desk-dev","pid":4201,"lane":1,"span":3,"parent":1,"t":520,"dur":370,"name":"handler","outcome":"ok"}
+{"v":1,"kind":"phase.start","run":"desk-dev","pid":4201,"lane":1,"span":5,"parent":1,"t":530,"name":"render"}
+{"v":1,"kind":"phase.finish","run":"desk-dev","pid":4201,"lane":1,"span":5,"parent":1,"t":690,"dur":160,"name":"render","outcome":"ok"}
+{"v":1,"kind":"request.finish","run":"desk-dev","pid":4201,"lane":1,"span":1,"parent":0,"t":710,"dur":610,"method":"GET","route":"/workshops","status":200,"outcome":"ok"}
+{"v":1,"kind":"request.start","run":"desk-dev","pid":4201,"lane":1,"span":6,"parent":0,"t":1000,"method":"POST","route":"/workshops/:id/bookings"}
+{"v":1,"kind":"phase.start","run":"desk-dev","pid":4201,"lane":1,"span":7,"parent":6,"t":1020,"name":"handler"}
+{"v":1,"kind":"transaction.start","run":"desk-dev","pid":4201,"lane":1,"span":8,"parent":7,"t":1040,"depth":1,"source":"road/desk.rb:118"}
+{"v":1,"kind":"query.start","run":"desk-dev","pid":4201,"lane":1,"span":9,"parent":8,"t":1050,"operation":"select","statement":2,"cache":"hit","source":"road/desk.rb:120"}
+{"v":1,"kind":"query.finish","run":"desk-dev","pid":4201,"lane":1,"span":9,"parent":8,"t":1130,"dur":80,"operation":"select","statement":2,"rows":1,"cache":"hit","source":"road/desk.rb:120","outcome":"ok"}
+{"v":1,"kind":"query.start","run":"desk-dev","pid":4201,"lane":1,"span":10,"parent":8,"t":1150,"operation":"insert","statement":3,"cache":"miss","source":"road/desk.rb:128"}
+{"v":1,"kind":"query.finish","run":"desk-dev","pid":4201,"lane":1,"span":10,"parent":8,"t":1600,"dur":450,"operation":"insert","statement":3,"rows":1,"cache":"miss","source":"road/desk.rb:128","outcome":"ok"}
+{"v":1,"kind":"transaction.finish","run":"desk-dev","pid":4201,"lane":1,"span":8,"parent":7,"t":1680,"dur":640,"depth":1,"source":"road/desk.rb:118","outcome":"ok"}
+{"v":1,"kind":"phase.finish","run":"desk-dev","pid":4201,"lane":1,"span":7,"parent":6,"t":1750,"dur":730,"name":"handler","outcome":"ok"}
+{"v":1,"kind":"request.finish","run":"desk-dev","pid":4201,"lane":1,"span":6,"parent":0,"t":1780,"dur":780,"method":"POST","route":"/workshops/:id/bookings","status":201,"outcome":"ok"}
+{"v":1,"kind":"request.start","run":"desk-dev","pid":4201,"lane":1,"span":11,"parent":0,"t":2000,"method":"GET","route":"(unmatched)"}
+{"v":1,"kind":"request.finish","run":"desk-dev","pid":4201,"lane":1,"span":11,"parent":0,"t":2040,"dur":40,"method":"GET","route":"(unmatched)","status":404,"outcome":"ok"}
+{"v":1,"kind":"query.start","run":"desk-dev","pid":4201,"lane":1,"span":12,"parent":0,"t":2500,"operation":"select","statement":4,"cache":"hit","source":"road/worker.rb:19"}
+{"v":1,"kind":"query.finish","run":"desk-dev","pid":4201,"lane":1,"span":12,"parent":0,"t":2620,"dur":120,"operation":"select","statement":4,"rows":3,"cache":"hit","source":"road/worker.rb:19","outcome":"ok"}

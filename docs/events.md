@@ -53,17 +53,22 @@ Queries and transactions outside a request have parent 0. Unmatched routes and u
 
 ## Allowlist
 
-The sink enforces it, whatever a host passes: method in the HTTP set else `OTHER`; operation in `select insert update delete begin commit rollback savepoint ddl pragma` else `other`; cache `hit miss temporary` else `unknown`; outcome in the list above else `unknown`; route cut at `?` and `#`; strings printable ASCII, at most 128 characters, no quotes or backslashes; `source` dropped when absolute or containing `..`. No request values, raw paths, SQL, binds, secrets, exception text or absolute filenames are ever recorded.
+The sink enforces it, whatever a host passes: method in the HTTP set else `OTHER`; operation in `select insert update delete begin commit rollback savepoint ddl pragma` else `other`; cache `hit miss temporary` else `unknown`; outcome in the list above else `unknown`; route cut at `?`, `#`, `;`, and whitespace, schemes redacted to `(redacted)`, segments with `@`, `=`, credentials, or token prefixes replaced with `:redacted`; phase names restricted to `[A-Za-z0-9._:-]` else `other`; strings printable ASCII, at most 128 characters, no quotes or backslashes; `source` dropped when absolute, containing `..`, schemes, or unsafe characters. No request values, raw paths, SQL, binds, secrets, exception text or absolute filenames are ever recorded. Offline reports re-apply the same allowlist.
 
 ## Failure semantics
 
-- **Nesting**: spans nest by lane. A finish closes the nearest open span of its kind; spans above it end as `incomplete`. A finish with nothing open counts as an orphan.
-- **Isolation**: one lane per fiber on CRuby, one lane on Spinel (one request at a time). The branch folds away natively, as in Road.
-- **Fork**: call `sink.reset_after_fork(run, pid)` in the child. State is dropped, configuration kept.
-- **Callback exceptions**: host rescues and counts. A sink rescues its own errors (`internal_errors`).
-- **Recursion**: callbacks made while the sink is working (for example it writes to an instrumented database) are skipped and counted.
-- **Retention**: bounded ring. The oldest events drop and `dropped` stays visible.
+- **Nesting**: spans nest by lane, including nested request stacks. A finish closes the nearest open span of its kind; spans above it end as `incomplete`. A finish with nothing open counts as an orphan.
+- **Isolation**: one lane per fiber on CRuby with mutex synchronization and fiber-local re-entrancy guards; one lane on Spinel (one request at a time). The branch folds away natively, as in Road.
+- **Fork**: call `sink.reset_after_fork(run, pid)` in the child (and CRuby also detects PID changes automatically). State is dropped, configuration kept.
+- **Callback exceptions**: host rescues and counts. A sink rescues its own errors (`internal_errors`) and unwritable output (`write_errors`).
+- **Recursion**: callbacks made while the sink is working on the same lane are skipped and counted.
+- **Retention & caps**: O(1) bounded index rings for events (`capacity`), requests (`max_requests`), and standalone traces; caps on spans per request (`max_spans_per_request`), route cardinality (`max_routes`, overflow -> `(other)`), statement cardinality (`max_statements`, overflow -> `-1`), and export size (`max_export_bytes`). Drops stay visible and truncated traces are marked `incomplete`.
+- **Opt-in local storage**: `capture_path` is off by default; when set, writes `0600` JSONL with bounded size rotation (`max_file_bytes`, `max_files`) and disables cleanly on unwritable paths.
 - **Clock**: injectable (`Clock#now_us`); tests use a fixed step.
+
+## Report schema (`report_version: 1`)
+
+`spin-profiler report --format json` and `Sink#to_report_json` emit `report_version: 1` and `event_schema: 1` with `summary` (counts, orphans, drops), `requests`, and `standalone`. Only observed phases appear (no invented phase times); phase `exclusive_us` and request `queries.duration_us` use exact interval union (`queries.inclusive_us` is also labeled).
 
 ## Support matrix
 
@@ -73,11 +78,11 @@ The sink enforces it, whatever a host passes: method in the HTTP set else `OTHER
 | Normalized trace, all scenarios | `test/fixtures/trace.txt` | byte-identical |
 | Fiber lanes | pass | single lane by design |
 | Fork reset | pass (unit) | not applicable |
-| Real Road and Spinoff hooks | tasks 15, 16 | tasks 15, 16 |
+| Real Road and Spinoff hooks | `rubyspins/road#47`, `rubyspins/spinoff#27` | `rubyspins/road#47`, `rubyspins/spinoff#27` |
 
 ## Open decisions
 
-- Phase names Road will emit and where (task 15). Statement-id assignment and cache outcome mapping in Spinoff (task 16).
+- Road emits `hello("road", "request,phase")` with automatic phases `around`, `before`, `handler`, `not_found`, `error`, `after`, `session.load`, `session.save`, `nested_request` plus explicit `phase(name)`. Spinoff emits `hello("spinoff", "query,transaction,rows,phase")` with bounded per-database statement IDs (`1..1024`, overflow `0`), cache `hit`/`miss`/`temporary`/`unknown`, and streaming `phase("row")`.
 - Whether `hello` capabilities become structured.
-- Ring buffer uses `Array#shift`, O(capacity); use an index ring if profiling shows it.
+- Whether a `request_start` inside an open request should always nest (current collector behavior) or close the outer request as abandoned.
 - Source location capture is host-optional; Spinel has no cheap caller location, so it may stay empty natively.
