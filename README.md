@@ -1,6 +1,6 @@
 # spin-profiler
 
-Experimental local request and query profiler for Road and Spinoff. Not released to RubyGems yet; the API may change.
+Experimental local request and query profiler for Road and Spinoff. RubyGems has only prereleases so far, and the API may change.
 
 Contract and schema: [docs/events.md](docs/events.md).
 

@@ -8,6 +8,8 @@ Gem::Specification.new do |spec|
   spec.authors = ["Ruby Spins"]
   spec.summary = "Experimental local request and query profiler for Road and Spinoff."
   spec.license = "MIT"
+  spec.homepage = "https://github.com/rubyspins/spin-profiler"
+  spec.metadata = {"source_code_uri" => spec.homepage, "rubygems_mfa_required" => "true"}
   spec.required_ruby_version = ">= 3.2"
   spec.files = [
     "README.md", "LICENSE",
