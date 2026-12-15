@@ -45,7 +45,7 @@ jobs:
           key: spinel-${{ matrix.os }}-${{ env.SPINEL_REV }}
       - if: steps.cache.outputs.cache-hit != 'true'
         run: |
-          git clone --filter=blob:none https://github.com/shogi-dojo/spinel.git "$SPINEL_ROOT"
+          git clone --filter=blob:none https://github.com/rubyspins/spinel.git "$SPINEL_ROOT"
           git -C "$SPINEL_ROOT" checkout --detach "$SPINEL_REV"
           make -C "$SPINEL_ROOT" deps
           make -C "$SPINEL_ROOT" -j4

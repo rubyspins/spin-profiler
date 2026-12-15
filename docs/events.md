@@ -80,7 +80,7 @@ The sink enforces it, whatever a host passes: method in the HTTP set else `OTHER
 | Normalized trace, all scenarios | `test/fixtures/trace.txt` | byte-identical |
 | Fiber lanes | pass | single lane by design |
 | Fork reset | pass (unit) | not applicable |
-| Real Road and Spinoff hooks | `rubyspins/road#47`, `rubyspins/spinoff#27` | `rubyspins/road#47`, `rubyspins/spinoff#27` |
+| Real Road and Spinoff hooks | `rubyspins/spin-road#47`, `rubyspins/spinoff#27` | `rubyspins/spin-road#47`, `rubyspins/spinoff#27` |
 
 ## Open decisions
 
