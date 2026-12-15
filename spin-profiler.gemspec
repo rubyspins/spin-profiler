@@ -14,6 +14,7 @@ Gem::Specification.new do |spec|
   spec.files = [
     "README.md", "LICENSE",
     "docs/events.md",
+    "docs/telemetry-export.md",
     "exe/spin-profiler",
     *Dir.glob("lib/**/*.rb", base: __dir__).sort
   ]
