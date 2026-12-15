@@ -9,7 +9,7 @@ concurrency:
 permissions:
   contents: read
 env:
-  SPINEL_REV: 2cee0d0120746651d799d2841bee69864037b041 # the compiler Road pins
+  SPINEL_REV: befde675d60c2da3b7c79623d037a88dc299922a # the compiler Road pins
 jobs:
   test:
     runs-on: ubuntu-24.04
