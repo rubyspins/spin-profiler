@@ -7,7 +7,6 @@ gemspec
 group :development, :test do
   gem "minitest"
   gem "rake"
-  gem "rdoc", ">= 8.1", require: false
   # test/real_hosts_test.rb runs the profiler on the released gems.
   gem "rack"
   gem "spin-off", ">= 0.9.0"

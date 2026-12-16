@@ -66,3 +66,5 @@ bundle exec rake test
 "$SPINEL_ROOT/bin/spinel" --strict-require -I lib examples/report_native.rb -o build/report_native && build/report_native
 "$SPINEL_ROOT/bin/spinel" --strict-require -I lib examples/diagnostics_native.rb -o build/diagnostics_native && build/diagnostics_native
 ```
+
+`rdoc --server` previews the API reference at http://localhost:4000 (RDoc 8.1 or later). The released one is at https://rubyspins.org/api/spin-profiler/.
