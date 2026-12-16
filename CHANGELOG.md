@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Measure native Spinel build sizes, dispatch wrappers and compiler timings with `spin-profiler build`.
+
 ## 0.1.0 (2026-12-16)
 
 First stable release.

@@ -14,6 +14,7 @@ module SpinProfiler
                                    Exit codes: 0 pass, 1 budget/N+1 failure, 2 usage/missing, 3 truncated.
         export [options] [PATH]    Export redacted transaction envelopes offline to a local file or stdout.
                                    Exit codes: 0 ok, 2 usage/missing/write error, 3 incomplete/truncated.
+        build [options] FILE       Measure a native Spinel build and check optional size/time budgets.
         version                    Print gem version.
         help                       Show this help.
     TEXT
@@ -37,6 +38,9 @@ module SpinProfiler
       when "version", "-v", "--version"
         @stdout.puts "spin-profiler #{SpinProfiler::VERSION}"
         0
+      when "build"
+        require_relative "build_profile"
+        BuildProfile.run(argv, @stdout, @stderr)
       when "report"
         run_report(argv)
       when "check"
