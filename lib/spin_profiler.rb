@@ -1,4 +1,4 @@
-# Experimental. Contract v1: see docs/events.md. No dependencies, no metaprogramming.
+# Contract v1: see docs/events.md. No dependencies, no metaprogramming.
 require_relative "spin_profiler/capture_writer"
 require_relative "spin_profiler/diagnostics"
 require_relative "spin_profiler/assertions"
@@ -64,7 +64,7 @@ module SpinProfiler
   rescue StandardError
     ""
   end
-  VERSION = "0.0.4.pre1"
+  VERSION = "0.1.0"
   SCHEMA = 1
   REPORT_VERSION = 1
 

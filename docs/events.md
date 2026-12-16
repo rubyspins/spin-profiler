@@ -1,6 +1,6 @@
-# Profiling contract v1 (proposal)
+# Profiling contract v1
 
-Status: proposal, proven to compile on CRuby 4.0.10 and Spinel (`2cee0d0120`). Names are not stable until the Road and Spinoff owners review them.
+Implemented by Spin Road and Spinoff, on CRuby and Spinel. Before 1.0 a minor release may change it; the changelog says so.
 
 ## Registration
 
@@ -82,7 +82,7 @@ The sink enforces it, whatever a host passes: method in the HTTP set else `OTHER
 | Fork reset | pass (unit) | not applicable |
 | Real Road and Spinoff hooks | `rubyspins/spin-road#47`, `rubyspins/spinoff#27` | `rubyspins/spin-road#47`, `rubyspins/spinoff#27` |
 
-## Open decisions
+## Notes and open decisions
 
 - Road emits `hello("road", "request,phase")` with automatic phases `around`, `before`, `handler`, `not_found`, `error`, `after`, `session.load`, `session.save`, `nested_request` plus explicit `phase(name)`. Spinoff emits `hello("spinoff", "query,transaction,rows,phase")` with bounded per-database statement IDs (`1..1024`, overflow `0`), cache `hit`/`miss`/`temporary`/`unknown`, and streaming `phase("row")`.
 - Whether `hello` capabilities become structured.

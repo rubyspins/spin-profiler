@@ -6,13 +6,14 @@ Gem::Specification.new do |spec|
   spec.name = "spin-profiler"
   spec.version = SpinProfiler::VERSION
   spec.authors = ["Ruby Spins"]
-  spec.summary = "Experimental local request and query profiler for Road and Spinoff."
+  spec.summary = "Local request and query profiler for Road and Spinoff."
   spec.license = "MIT"
   spec.homepage = "https://github.com/rubyspins/spin-profiler"
-  spec.metadata = {"source_code_uri" => spec.homepage, "rubygems_mfa_required" => "true"}
-  spec.required_ruby_version = ">= 3.2"
+  spec.metadata = {"source_code_uri" => spec.homepage,
+                   "changelog_uri" => "#{spec.homepage}/blob/main/CHANGELOG.md", "rubygems_mfa_required" => "true"}
+  spec.required_ruby_version = ">= 3.3"
   spec.files = [
-    "README.md", "LICENSE",
+    "README.md", "LICENSE", "CHANGELOG.md",
     "docs/events.md",
     "docs/telemetry-export.md",
     "exe/spin-profiler",

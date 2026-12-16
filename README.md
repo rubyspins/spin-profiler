@@ -1,6 +1,6 @@
 # spin-profiler
 
-Experimental local request and query profiler for Road and Spinoff. RubyGems has only prereleases so far, and the API may change.
+Local request and query profiler for [Spin Road](https://github.com/rubyspins/spin-road) and [Spinoff](https://github.com/rubyspins/spinoff). It shows each request's phases and queries, finds N+1 queries, and can fail a test or CI run on them. It records no SQL, bind values, request values or raw paths. Runs on CRuby 3.3+ and compiles with Spinel.
 
 Contract and schema: [docs/events.md](docs/events.md).
 
@@ -66,3 +66,5 @@ bundle exec rake test
 "$SPINEL_ROOT/bin/spinel" --strict-require -I lib examples/report_native.rb -o build/report_native && build/report_native
 "$SPINEL_ROOT/bin/spinel" --strict-require -I lib examples/diagnostics_native.rb -o build/diagnostics_native && build/diagnostics_native
 ```
+
+`rdoc --server` previews the API reference at http://localhost:4000 (RDoc 8.1 or later). The released one is at https://rubyspins.org/api/spin-profiler/.
