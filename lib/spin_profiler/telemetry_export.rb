@@ -389,9 +389,9 @@ module SpinProfiler
 
     def self.write_envelopes(output_path, payload)
       File.open(output_path, File::WRONLY | File::CREAT | File::TRUNC, 0o600, binmode: true) do |f|
+        f.chmod(0o600) # an existing file keeps its old mode through O_TRUNC
         f.write(payload)
       end
-      File.chmod(0o600, output_path)
     end
 
     def self.from_file(path, **options)

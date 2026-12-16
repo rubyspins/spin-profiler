@@ -372,6 +372,16 @@ class TelemetryExportTest < Minitest::Test
     assert_equal outer["contexts"]["trace"]["span_id"], inner["contexts"]["trace"]["parent_span_id"]
   end
 
+  def test_write_envelopes_tightens_an_existing_file
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "trace.envelope")
+      File.write(path, "old")
+      File.chmod(0o644, path)
+      SpinProfiler::TelemetryExport.write_envelopes(path, "new")
+      assert_equal ["new", 0o600], [File.read(path), File.stat(path).mode & 0o777]
+    end
+  end
+
   def test_cli_export_to_0600_file_summary_and_exit_codes
     Dir.mktmpdir("spin profiler export ") do |dir|
       out_path = File.join(dir, "trace.envelope")

@@ -38,7 +38,7 @@ result = SpinProfiler::TelemetryExport.export_file(
 | Nested `query` spans | `spans[]` (`op: "db.sql.query"`, `origin: "auto.db.spinoff"`) | `description` is `"<op> stmt#<id>"` (or `stmt#overflow`); never SQL or binds. Optional sanitized relative `code.filepath`. |
 | Nested `transaction` spans | `spans[]` (`op: "db.transaction"`, `origin: "auto.db.spinoff"`) | Records `db.transaction.depth` and optional sanitized relative `code.filepath`. |
 | Missing/dropped/incomplete spans | `contexts.trace.data` + child span `status`/`data` | Sets `profiler.incomplete`, `profiler.dropped_spans`, `profiler.abandoned_children`, `profiler.orphaned_start` honestly without inventing times. |
-| `request_id` (explicit opt-in) | `tags.request_id` (+ `trace_id` under `:trace_id`) | `:omit` (default) drops all request IDs; `:allow` validates ASCII token <= 64 chars; `:trace_id` derives 32-hex `trace_id` from UUIDs. |
+| `request_id` (explicit opt-in) | `tags.request_id` (+ `trace_id` under `:trace_id`) | `:omit` (default) drops all request IDs; `:allow` validates ASCII token <= 64 chars; `:trace_id` derives 32-hex `trace_id` from UUIDs. Captures (`v: 1`) record no request ID yet, so this needs Road to pass it to the hooks. |
 | Envelope header `dsn` / `public_key` | Omitted offline by default | If `--dsn` is passed, any secret userinfo component is stripped. |
 
 ## Unsupported / excluded cases
