@@ -42,9 +42,12 @@ spin-profiler report tmp/profile.jsonl
 spin-profiler report --format json tmp/profile.jsonl
 spin-profiler check --max-queries 5 tmp/profile.jsonl
 spin-profiler check --format json tmp/profile.jsonl
+spin-profiler export --output tmp/trace.envelope tmp/profile.jsonl
 ```
 
 `check` exit codes: `0` pass (timing warnings are advisory by default), `1` deterministic budget/N+1 failure (or `--fail-on-slow` / `--fail-on-repeated-write`), `2` usage/unreadable/missing capture, `3` incomplete or truncated capture (override with `--allow-incomplete`).
+
+Offline telemetry envelope export is opt-in via `require "spin_profiler/telemetry_export"` or `spin-profiler export` (zero runtime dependencies, `0600` local file output, no network delivery; see [docs/telemetry-export.md](docs/telemetry-export.md)).
 
 ## Performance assertions (opt-in)
 

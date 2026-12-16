@@ -12,6 +12,8 @@ module SpinProfiler
                                    Report requests from a saved local JSONL capture (or stdin).
         check [options] [PATH]     Check capture against query count budgets and N+1 diagnostics.
                                    Exit codes: 0 pass, 1 budget/N+1 failure, 2 usage/missing, 3 truncated.
+        export [options] [PATH]    Export redacted transaction envelopes offline to a local file or stdout.
+                                   Exit codes: 0 ok, 2 usage/missing/write error, 3 incomplete/truncated.
         version                    Print gem version.
         help                       Show this help.
     TEXT
@@ -39,6 +41,8 @@ module SpinProfiler
         run_report(argv)
       when "check"
         run_check(argv)
+      when "export"
+        run_export(argv)
       else
         @stderr.puts "spin-profiler: unknown command '#{cmd}'"
         @stderr.print USAGE
@@ -306,6 +310,122 @@ module SpinProfiler
       "#{h["kind"]} #{h["method"]} #{h["route"]} stmt=#{stmt} op=#{h["operation"]} " \
       "source=#{h["source"]} count=#{h["count"]}#{fail_part} total=#{h["total_us"]}us " \
       "max=#{h["max_us"]}us threshold=#{thresh_unit} | #{h["advice"]}"
+    end
+
+    def run_export(argv)
+      require_relative "telemetry_export"
+
+      output_path = nil
+      environment = TelemetryExport::DEFAULT_ENVIRONMENT
+      release = ""
+      dsn = nil
+      request_id_policy = :omit
+      max_bytes = nil
+      max_export_bytes = DEFAULT_MAX_EXPORT_BYTES
+      max_requests = TelemetryExport::DEFAULT_MAX_REQUESTS
+      max_spans_per_request = TelemetryExport::DEFAULT_MAX_SPANS_PER_REQUEST
+      allow_incomplete = false
+      summary_json = false
+
+      parser = OptionParser.new do |o|
+        o.banner = "Usage: spin-profiler export [options] [PATH]"
+        o.on("-o", "--output PATH", "Write transaction envelopes to local file (0600 permissions)") { |v| output_path = v }
+        o.on("--environment ENV", "Deployment environment label (default: development)") { |v| environment = v }
+        o.on("--release REL", "Optional release label") { |v| release = v }
+        o.on("--dsn DSN", "Optional public DSN for envelope header (secret stripped; never read from ENV)") { |v| dsn = v }
+        o.on("--request-ids POLICY", "Request ID policy: omit (default), allow, or trace_id") { |v| request_id_policy = v.to_sym }
+        o.on("--max-bytes N", Integer, "Maximum input capture bytes to read") { |v| max_bytes = v }
+        o.on("--max-export-bytes N", Integer, "Maximum exported envelope bytes (default: #{DEFAULT_MAX_EXPORT_BYTES})") { |v| max_export_bytes = v }
+        o.on("--max-requests N", Integer, "Maximum requests retained during export") { |v| max_requests = v }
+        o.on("--max-spans-per-request N", Integer, "Maximum child spans per request") { |v| max_spans_per_request = v }
+        o.on("--allow-incomplete", "Do not exit 3 on incomplete or truncated captures/output") { allow_incomplete = true }
+        o.on("--summary-json", "Print export summary JSON to stdout (requires --output PATH)") { summary_json = true }
+        o.on("-h", "--help", "Show help") do
+          @stdout.puts o
+          return 0
+        end
+      end
+
+      begin
+        parser.parse!(argv)
+      rescue OptionParser::ParseError => e
+        @stderr.puts "spin-profiler: #{e.message}"
+        return 2
+      end
+
+      unless TelemetryExport::REQUEST_ID_POLICIES.include?(request_id_policy)
+        @stderr.puts "spin-profiler: unsupported --request-ids policy '#{request_id_policy}' (expected omit, allow, or trace_id)"
+        return 2
+      end
+
+      if max_bytes && max_bytes <= 0
+        @stderr.puts "spin-profiler: --max-bytes must be positive"
+        return 2
+      end
+
+      if max_export_bytes <= 0
+        @stderr.puts "spin-profiler: --max-export-bytes must be positive"
+        return 2
+      end
+
+      if max_requests < 0 || max_spans_per_request < 0
+        @stderr.puts "spin-profiler: --max-requests and --max-spans-per-request must be non-negative"
+        return 2
+      end
+
+      if summary_json && (output_path.nil? || output_path.empty?)
+        @stderr.puts "spin-profiler: --summary-json requires --output PATH"
+        return 2
+      end
+
+      if argv.length > 1
+        @stderr.puts "spin-profiler: expected at most one capture file path"
+        return 2
+      end
+
+      opts = {
+        environment: environment,
+        release: release,
+        dsn: dsn,
+        request_id_policy: request_id_policy,
+        max_bytes: max_bytes,
+        max_export_bytes: max_export_bytes,
+        max_requests: max_requests,
+        max_spans_per_request: max_spans_per_request
+      }
+
+      path = argv[0]
+      result = if path.nil? || path == "-"
+                 if path.nil? && @stdin.respond_to?(:tty?) && @stdin.tty?
+                   @stderr.puts "spin-profiler: pass a capture file path or pipe JSONL on stdin"
+                   return 2
+                 end
+                 TelemetryExport.from_io(@stdin, **opts)
+               else
+                 TelemetryExport.from_file(path, **opts)
+               end
+
+      if output_path && !output_path.empty?
+        TelemetryExport.write_envelopes(output_path, result.payload)
+        if summary_json
+          @stdout.puts JSON.generate(result.to_h)
+        else
+          @stderr.puts "[spin-profiler] exported #{result.exported_count}/#{result.request_count} transactions " \
+                       "(#{result.bytes} bytes, incomplete=#{result.incomplete_count}, " \
+                       "skipped_standalone=#{result.skipped_standalone}, dropped=#{result.total_dropped})"
+        end
+      else
+        @stdout.write(result.payload)
+      end
+
+      truncated = result.truncated? || result.incomplete_count > 0
+      (truncated && !allow_incomplete) ? 3 : 0
+    rescue ArgumentError => e
+      @stderr.puts "spin-profiler: #{e.message}"
+      2
+    rescue SystemCallError, IOError => e
+      @stderr.puts "spin-profiler: export failed: #{e.message}"
+      2
     end
   end
 end
