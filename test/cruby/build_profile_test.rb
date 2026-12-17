@@ -3,7 +3,7 @@
 require "minitest/autorun"
 require "stringio"
 require "tmpdir"
-require_relative "../lib/spin_profiler/cli"
+require_relative "../../lib/spin_profiler/cli"
 
 class BuildProfileTest < Minitest::Test
   def profile(*args, timing: true)

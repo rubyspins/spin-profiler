@@ -9,33 +9,39 @@ require "spinoff"
 require "spin_profiler"
 
 class RealHostsTest < Minitest::Test
-  DB = Spinoff.sqlite(":memory:")
-  DB.run("create table posts(id integer primary key, title text)")
-  DB.run("create table comments(id integer primary key, post_id integer)")
-  3.times do |i|
-    DB[:posts].insert(title: "post #{i + 1}")
-    DB[:comments].insert(post_id: i + 1)
-  end
-
   class App < Road
+    class << self
+      attr_accessor :db
+    end
+
     get "/posts" do
-      {comments: DB[:posts].all.sum { |post| DB[:comments].where(post_id: post["id"]).count }}
+      {comments: App.db[:posts].all.sum { |post| App.db[:comments].where(post_id: post["id"]).count }}
     end
 
     get "/posts/:id(int)" do |id|
-      {title: DB[:posts].where(id: id).first["title"]}
+      {title: App.db[:posts].where(id: id).first["title"]}
     end
   end
 
   def setup
     @dir = Dir.mktmpdir
     @capture = File.join(@dir, "profile.jsonl")
+    @db = Spinoff.sqlite(":memory:")
+    @db.run("create table posts(id integer primary key, title text)")
+    @db.run("create table comments(id integer primary key, post_id integer)")
+    3.times do |i|
+      @db[:posts].insert(title: "post #{i + 1}")
+      @db[:comments].insert(post_id: i + 1)
+    end
+    App.db = @db
     @sink = SpinProfiler::Collector.new(capture_path: @capture)
-    SpinProfiler.attach(@sink, road: App, db: DB)
+    SpinProfiler.attach(@sink, road: App, db: @db)
   end
 
   def teardown
-    SpinProfiler.detach(@sink, road: App, db: DB)
+    SpinProfiler.detach(@sink, road: App, db: @db)
+    App.db = nil
+    @db.close
     FileUtils.remove_entry(@dir)
   end
 
@@ -59,7 +65,7 @@ class RealHostsTest < Minitest::Test
   end
 
   def test_detached_hosts_record_nothing
-    SpinProfiler.detach(@sink, road: App, db: DB)
+    SpinProfiler.detach(@sink, road: App, db: @db)
     before = @sink.events.length
     get("/posts/1")
     assert_equal before, @sink.events.length

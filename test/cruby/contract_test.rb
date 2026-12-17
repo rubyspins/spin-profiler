@@ -1,9 +1,9 @@
 require "minitest/autorun"
 require "stringio"
-require_relative "../examples/scenario"
+require_relative "../../examples/scenario"
 
 class ContractTest < Minitest::Test
-  FIXTURE = File.join(__dir__, "fixtures", "trace.txt")
+  FIXTURE = File.join(__dir__, "..", "fixtures", "trace.txt")
 
   def capture
     out = StringIO.new

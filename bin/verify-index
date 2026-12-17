@@ -1,0 +1,84 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Exercise only the files in the gem, using a local package index and cold caches.
+require "fileutils"
+require "open3"
+require "tmpdir"
+
+ROOT = File.expand_path("..", __dir__)
+Dir.chdir(ROOT)
+spec = Gem::Specification.load("spin-profiler.gemspec")
+version = spec.version.to_s
+expected = File.read("test/spin_index.rb.expected")
+smoke = File.read("test/spin_index.rb")
+
+def run(dir, *cmd, error: nil)
+  out, err, status = Open3.capture3(*cmd, chdir: dir)
+  ok = error ? !status.success? && (out + err).include?(error) : status.success?
+  abort "#{cmd.join(' ')} failed in #{dir}\n#{out}#{err}" unless ok
+  out
+end
+
+Dir.mktmpdir("spin-profiler-index-") do |tmp|
+  dir = File.realpath(tmp)
+  pkg = File.join(dir, "pkg")
+  index = File.join(dir, "index")
+  path = ENV.fetch("PATH").split(File::PATH_SEPARATOR).select { |p| p.start_with?("/") }
+  path.unshift(File.expand_path("bin", ENV["SPINEL_ROOT"])) if ENV["SPINEL_ROOT"]
+  ENV.replace("PATH" => path.join(File::PATH_SEPARATOR), "HOME" => dir, "TMPDIR" => dir,
+              "LC_ALL" => "C", "SPIN_INDEX" => "file://#{index}", "GIT_ALLOW_PROTOCOL" => "file",
+              "GIT_CONFIG_NOSYSTEM" => "1", "GIT_AUTHOR_NAME" => "Spin fixture",
+              "GIT_COMMITTER_NAME" => "Spin fixture", "GIT_AUTHOR_EMAIL" => "fixture@example.invalid",
+              "GIT_COMMITTER_EMAIL" => "fixture@example.invalid")
+
+  spec.files.each do |file|
+    target = File.join(pkg, file)
+    FileUtils.mkdir_p(File.dirname(target))
+    FileUtils.cp(file, target)
+  end
+  run(pkg, "git", "init", "-q")
+  entry = %(name = "#{spec.name}"\nrepo = "file://#{pkg}"\n)
+  # A second patch release lets us check minimum version selection.
+  refs = [version, version.sub(/\d+$/) { |n| n.succ }].map do |v|
+    manifest = File.join(pkg, "spin.toml")
+    File.write(manifest, File.read(manifest).sub(%(version = "#{version}"), %(version = "#{v}"))) if v != version
+    run(pkg, "git", "add", ".")
+    run(pkg, "git", "commit", "-qm", v)
+    ref = run(pkg, "git", "rev-parse", "HEAD").strip
+    entry << %([[release]]\nversion = "#{v}"\nref = "#{ref}"\n)
+    ref
+  end
+  FileUtils.mkdir_p(File.join(index, "packages"))
+  File.write(File.join(index, "packages", "#{spec.name}.toml"), entry)
+  run(index, "git", "init", "-q")
+  run(index, "git", "add", "packages")
+  run(index, "git", "commit", "-qm", "Local releases")
+
+  {"exact" => version, "range" => "~> #{version}"}.each do |name, constraint|
+    ENV["HOME"] = File.join(dir, "home-#{name}")
+    FileUtils.mkdir_p(ENV["HOME"])
+    run(dir, "spin", "new", name)
+    app = File.join(dir, name)
+    run(app, "spin", "add", spec.name, "--version", constraint)
+    run(app, "spin", "lock")
+    lock = File.join(app, "spin.lock")
+    locked = File.read(lock)
+    abort locked unless locked.scan(/^\[lock\.(.+)\]$/).flatten == [spec.name] &&
+                        locked.include?(%(version = "#{version}")) && locked.include?(%(ref = "#{refs.first}"))
+    src = File.join(app, "bin", "#{name}.rb")
+    File.write(src, name == "exact" ? smoke : smoke.gsub(/require "spin[-_]profiler"/) { |line| line.tr("-_", "_-") })
+    run(app, "spin", "build")
+    abort "unexpected #{name} output" unless run(app, "build/bin/#{name}") == expected
+    next unless name == "exact"
+
+    run(app, "spin", "clean")
+    run(app, {"SPIN_OFFLINE" => "1"}, "spin", "build")
+    abort "offline replay changed" unless run(app, "build/bin/#{name}") == expected && File.read(lock) == locked
+    %w[cli report build_profile telemetry_export].each do |sub|
+      File.write(src, %(require "spin_profiler/#{sub}"\n))
+      run(app, "spin", "build", error: "cannot load such file -- spin_profiler/#{sub}")
+    end
+  end
+  puts "PASS #{spec.name} #{version} isolated Spin consumers"
+end

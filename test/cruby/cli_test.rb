@@ -4,12 +4,12 @@ require "open3"
 require "stringio"
 require "tmpdir"
 require "rbconfig"
-require_relative "../lib/spin_profiler/cli"
+require_relative "../../lib/spin_profiler/cli"
 
 class CLITest < Minitest::Test
-  DESK_FIXTURE = File.expand_path("fixtures/desk_trace.jsonl", __dir__)
-  EXE = File.expand_path("../exe/spin-profiler", __dir__)
-  LIB = File.expand_path("../lib", __dir__)
+  DESK_FIXTURE = File.expand_path("../fixtures/desk_trace.jsonl", __dir__)
+  EXE = File.expand_path("../../exe/spin-profiler", __dir__)
+  LIB = File.expand_path("../../lib", __dir__)
 
   def run_cli(*args, stdin: "")
     out = StringIO.new

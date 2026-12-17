@@ -1,0 +1,3 @@
+[spin-profiler] GET /users/:redacted/:redacted 200 90us | phases: handler=70us(excl 40us) | queries: 3 (30us, slowest=#1 10us) | dropped: 0
+assertions: ok=clean n_plus_one=fail
+bounded: events=4 dropped_events=4 dropped_requests=1 dropped_routes=1 dropped_statements=1 route=(other) export_ok=true

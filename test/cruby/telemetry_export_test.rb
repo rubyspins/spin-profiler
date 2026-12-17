@@ -6,12 +6,12 @@ require "open3"
 require "stringio"
 require "tmpdir"
 require "rbconfig"
-require_relative "../lib/spin_profiler/telemetry_export"
-require_relative "../lib/spin_profiler/cli"
+require_relative "../../lib/spin_profiler/telemetry_export"
+require_relative "../../lib/spin_profiler/cli"
 
 class TelemetryExportTest < Minitest::Test
-  DESK_FIXTURE = File.expand_path("fixtures/desk_trace.jsonl", __dir__)
-  LIB = File.expand_path("../lib", __dir__)
+  DESK_FIXTURE = File.expand_path("../fixtures/desk_trace.jsonl", __dir__)
+  LIB = File.expand_path("../../lib", __dir__)
 
   ORIGIN = Time.utc(2026, 11, 11, 12, 0, 0)
   SENT_AT = Time.utc(2026, 11, 11, 12, 0, 2)

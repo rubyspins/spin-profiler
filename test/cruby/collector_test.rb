@@ -4,9 +4,9 @@ require "open3"
 require "stringio"
 require "tmpdir"
 require "rbconfig"
-require_relative "../lib/spin_profiler"
-require_relative "../lib/spin_profiler/report"
-require_relative "../examples/hosts"
+require_relative "../../lib/spin_profiler"
+require_relative "../../lib/spin_profiler/report"
+require_relative "../../examples/hosts"
 
 class CollectorTest < Minitest::Test
   class FixedClock < SpinProfiler::Clock
@@ -455,7 +455,7 @@ class CollectorTest < Minitest::Test
   end
 
   def test_require_orders_initialize_once_without_warnings
-    lib = File.expand_path("../lib", __dir__)
+    lib = File.expand_path("../../lib", __dir__)
     [
       'require "spin_profiler"; r2 = require "spin-profiler"; puts "#{SpinProfiler::VERSION}|#{r2}"',
       'require "spin-profiler"; r2 = require "spin_profiler"; puts "#{SpinProfiler::VERSION}|#{r2}"'
@@ -464,6 +464,33 @@ class CollectorTest < Minitest::Test
       assert status.success?, "stderr: #{err}"
       assert_equal "", err
       assert_includes out, "#{SpinProfiler::VERSION}|"
+    end
+  end
+
+  def test_spin_manifest_and_root_loaders
+    root = File.expand_path("../..", __dir__)
+    manifest = File.read(File.join(root, "spin.toml"))
+    package_section = manifest[/^\[package\]\s*\n(.*?)(?=^\[|\z)/m, 1]
+    refute_nil package_section, "spin.toml must declare [package]"
+    assert_equal "spin-profiler", package_section[/^\s*name\s*=\s*"([^"]+)"/, 1]
+    assert_equal SpinProfiler::VERSION, package_section[/^\s*version\s*=\s*"([^"]+)"/, 1]
+
+    [
+      'require "spin_profiler"; require "spin-profiler"',
+      'require "spin-profiler"; require "spin_profiler"'
+    ].each do |imports|
+      code = <<~RUBY
+        #{imports}
+        raise "host Report loaded" if defined?(SpinProfiler::Report)
+        raise "host CLI loaded" if defined?(SpinProfiler::CLI)
+        raise "host BuildProfile loaded" if defined?(SpinProfiler::BuildProfile)
+        raise "opt-in TelemetryExport loaded" if defined?(SpinProfiler::TelemetryExport)
+        puts SpinProfiler::VERSION
+      RUBY
+      out, err, status = Open3.capture3(RbConfig.ruby, "-w", "-I#{root}", "-e", code)
+      assert status.success?, "stderr: #{err}"
+      assert_equal "", err
+      assert_equal "#{SpinProfiler::VERSION}\n", out
     end
   end
 
@@ -490,8 +517,8 @@ class CollectorTest < Minitest::Test
   end
 
   def test_dev_boot_example_is_off_by_default
-    script = File.expand_path("../examples/dev_boot.rb", __dir__)
-    lib = File.expand_path("../lib", __dir__)
+    script = File.expand_path("../../examples/dev_boot.rb", __dir__)
+    lib = File.expand_path("../../lib", __dir__)
     out, err, status = Open3.capture3({ "SPIN_PROFILER" => nil }, RbConfig.ruby, "-I#{lib}", script)
     assert status.success?, "stderr: #{err}"
     assert_equal "", out

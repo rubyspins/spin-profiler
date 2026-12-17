@@ -1,4 +1,5 @@
 build/
 *.gem
 Gemfile.lock
+spin.lock
 

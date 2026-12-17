@@ -33,7 +33,7 @@ SpinProfiler.detach(sink, road: app, db: db)
 
 To disable: omit the dev entry point (or unset `SPIN_PROFILER` as in [examples/dev_boot.rb](examples/dev_boot.rb)). Production builds do not require `spin_profiler`.
 
-For native Spinel builds, select the dev entry point at build time using literal `require "spin_profiler"` (see [examples/report_native.rb](examples/report_native.rb)).
+For native Spinel builds, select the dev entry point at build time using literal `require "spin_profiler"` (or `require "spin-profiler"`). The Spinel package exposes the portable collector, diagnostics, and assertions without pulling in host-only reporting, CLI, or telemetry export dependencies (see [examples/report_native.rb](examples/report_native.rb) and [test/spin_index.rb](test/spin_index.rb)).
 
 ## CLI report and check (CRuby)
 
@@ -73,6 +73,8 @@ Disabled (`nil` sink), missing (unattached/detached), and truncated captures rai
 
 ```sh
 bundle exec rake test
+"$SPINEL_ROOT/bin/spin" test
+SPINEL_ROOT="$SPINEL_ROOT" ruby bin/verify-index
 "$SPINEL_ROOT/bin/spinel" --strict-require examples/observer.rb -o build/observer && build/observer
 "$SPINEL_ROOT/bin/spinel" --strict-require -I lib examples/report_native.rb -o build/report_native && build/report_native
 "$SPINEL_ROOT/bin/spinel" --strict-require -I lib examples/diagnostics_native.rb -o build/diagnostics_native && build/diagnostics_native
