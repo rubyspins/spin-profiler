@@ -467,6 +467,35 @@ class CollectorTest < Minitest::Test
     end
   end
 
+  def test_spin_manifest_and_root_loaders
+    root = File.expand_path("../..", __dir__)
+    manifest = File.read(File.join(root, "spin.toml"))
+    package_section = manifest[/^\[package\]\s*\n(.*?)(?=^\[|\z)/m, 1]
+    refute_nil package_section, "spin.toml must declare [package]"
+    assert_equal "spin-profiler", package_section[/^\s*name\s*=\s*"([^"]+)"/, 1]
+    if (manifest_version = package_section[/^\s*version\s*=\s*"([^"]+)"/, 1])
+      assert_equal SpinProfiler::VERSION, manifest_version
+    end
+
+    [
+      'require "spin_profiler"; require "spin-profiler"',
+      'require "spin-profiler"; require "spin_profiler"'
+    ].each do |imports|
+      code = <<~RUBY
+        #{imports}
+        raise "host Report loaded" if defined?(SpinProfiler::Report)
+        raise "host CLI loaded" if defined?(SpinProfiler::CLI)
+        raise "host BuildProfile loaded" if defined?(SpinProfiler::BuildProfile)
+        raise "opt-in TelemetryExport loaded" if defined?(SpinProfiler::TelemetryExport)
+        puts SpinProfiler::VERSION
+      RUBY
+      out, err, status = Open3.capture3(RbConfig.ruby, "-w", "-I#{root}", "-e", code)
+      assert status.success?, "stderr: #{err}"
+      assert_equal "", err
+      assert_equal "#{SpinProfiler::VERSION}\n", out
+    end
+  end
+
   def test_live_report_json_matches_offline_report_schema
     sink = SpinProfiler::Collector.new(clock: FixedClock.new(10), run: "parity", pid: 7)
     sink.request_start("GET", "/workshops/:id")
