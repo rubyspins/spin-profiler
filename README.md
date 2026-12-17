@@ -49,6 +49,17 @@ spin-profiler export --output tmp/trace.envelope tmp/profile.jsonl
 
 Offline telemetry envelope export is opt-in via `require "spin_profiler/telemetry_export"` or `spin-profiler export` (zero runtime dependencies, `0600` local file output, no network delivery; see [docs/telemetry-export.md](docs/telemetry-export.md)).
 
+## Profile a Spinel build (CRuby)
+
+```sh
+spin-profiler build -I lib app.rb
+spin-profiler build --spinel ./bin/spinel --format json --max-c-bytes 1500000 --max-cc-ms 6000 app.rb
+```
+
+Compiles once with `--strict-require --jobs=1 --timing` and never runs the binary. The compiler defaults to `$SPINEL_ROOT/bin/spinel`, then `spinel` on PATH. Repeat `-I` for dependencies. The command uses Spinel's `SPINEL_SKIP_BUILD_IF` hook to copy the generated C into a private temporary directory, removed with the binary after measurement.
+
+Compare `c_bytes` (excluding `#line`), `binary_bytes`, `codegen_program_ms` and `cc_total_ms` on the same machine. Counts of built-in wrappers and Method thunks use Spinel's generated function names and can change between revisions. Budgets are optional. Use `--max-binary-bytes` to limit linked size. Exit codes are 0 for success, 1 for exceeded budgets and 2 for usage or measurement errors. Prefer byte limits in shared CI because timings vary with load.
+
 ## Performance assertions (opt-in)
 
 ```ruby

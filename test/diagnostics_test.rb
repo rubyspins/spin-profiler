@@ -62,6 +62,7 @@ class DiagnosticsTest < Minitest::Test
     n1 = diag.n_plus_one[0]
     assert_equal "/workshops", n1.route
     assert_equal 2, n1.statement
+    assert_equal 2, n1.to_h.fetch("statement")
     assert_equal "select", n1.operation
     assert_equal "app/workshops.rb:24", n1.source
     assert_equal 5, n1.count
@@ -170,6 +171,7 @@ class DiagnosticsTest < Minitest::Test
     assert_equal 0, diag.n_plus_one.length
     assert_equal 1, diag.slow_queries.length
     assert_equal(-1, diag.slow_queries[0].statement)
+    assert_nil diag.slow_queries[0].to_h.fetch("statement")
     assert_equal "unavailable", diag.slow_queries[0].source
   end
 
