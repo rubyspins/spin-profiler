@@ -1,19 +1,15 @@
-if RUBY_ENGINE == "spinel"
-  puts "CRuby minitest (run bundle exec rake test)"
-  exit 77
-else
 require "minitest/autorun"
 require "json"
 require "open3"
 require "stringio"
 require "tmpdir"
 require "rbconfig"
-require_relative "../lib/spin_profiler/cli"
+require_relative "../../lib/spin_profiler/cli"
 
 class CLITest < Minitest::Test
-  DESK_FIXTURE = File.expand_path("fixtures/desk_trace.jsonl", __dir__)
-  EXE = File.expand_path("../exe/spin-profiler", __dir__)
-  LIB = File.expand_path("../lib", __dir__)
+  DESK_FIXTURE = File.expand_path("../fixtures/desk_trace.jsonl", __dir__)
+  EXE = File.expand_path("../../exe/spin-profiler", __dir__)
+  LIB = File.expand_path("../../lib", __dir__)
 
   def run_cli(*args, stdin: "")
     out = StringIO.new
@@ -163,5 +159,4 @@ class CLITest < Minitest::Test
     assert_equal 1, doc["report_version"]
     assert_equal 3, doc["summary"]["request_count"]
   end
-end
 end

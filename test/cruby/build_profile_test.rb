@@ -1,13 +1,9 @@
 # frozen_string_literal: true
 
-if RUBY_ENGINE == "spinel"
-  puts "CRuby minitest (run bundle exec rake test)"
-  exit 77
-else
 require "minitest/autorun"
 require "stringio"
 require "tmpdir"
-require_relative "../lib/spin_profiler/cli"
+require_relative "../../lib/spin_profiler/cli"
 
 class BuildProfileTest < Minitest::Test
   def profile(*args, timing: true)
@@ -58,5 +54,4 @@ class BuildProfileTest < Minitest::Test
     assert_equal 2, profile(timing: false).first
     assert_equal 2, profile("--spinel", "/no/such/compiler").first
   end
-end
 end

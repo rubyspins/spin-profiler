@@ -1,16 +1,12 @@
-if RUBY_ENGINE == "spinel"
-  puts "CRuby minitest (run bundle exec rake test)"
-  exit 77
-else
 require "minitest/autorun"
 require "json"
 require "open3"
 require "stringio"
 require "tmpdir"
 require "rbconfig"
-require_relative "../lib/spin_profiler"
-require_relative "../lib/spin_profiler/report"
-require_relative "../examples/hosts"
+require_relative "../../lib/spin_profiler"
+require_relative "../../lib/spin_profiler/report"
+require_relative "../../examples/hosts"
 
 class CollectorTest < Minitest::Test
   class FixedClock < SpinProfiler::Clock
@@ -459,7 +455,7 @@ class CollectorTest < Minitest::Test
   end
 
   def test_require_orders_initialize_once_without_warnings
-    lib = File.expand_path("../lib", __dir__)
+    lib = File.expand_path("../../lib", __dir__)
     [
       'require "spin_profiler"; r2 = require "spin-profiler"; puts "#{SpinProfiler::VERSION}|#{r2}"',
       'require "spin-profiler"; r2 = require "spin_profiler"; puts "#{SpinProfiler::VERSION}|#{r2}"'
@@ -494,8 +490,8 @@ class CollectorTest < Minitest::Test
   end
 
   def test_dev_boot_example_is_off_by_default
-    script = File.expand_path("../examples/dev_boot.rb", __dir__)
-    lib = File.expand_path("../lib", __dir__)
+    script = File.expand_path("../../examples/dev_boot.rb", __dir__)
+    lib = File.expand_path("../../lib", __dir__)
     out, err, status = Open3.capture3({ "SPIN_PROFILER" => nil }, RbConfig.ruby, "-I#{lib}", script)
     assert status.success?, "stderr: #{err}"
     assert_equal "", out
@@ -546,5 +542,4 @@ class CollectorTest < Minitest::Test
     assert_includes req.phases.map(&:name), "row"
     assert_operator req.query_duration_us, :<, req.query_inclusive_us
   end
-end
 end

@@ -1,23 +1,19 @@
-if RUBY_ENGINE == "spinel"
-  puts "CRuby minitest (run bundle exec rake test)"
-  exit 77
-else
 require "minitest/autorun"
 require "json"
 require "open3"
 require "stringio"
 require "tmpdir"
 require "rbconfig"
-require_relative "../lib/spin_profiler"
-require_relative "../lib/spin_profiler/report"
-require_relative "../lib/spin_profiler/cli"
-require_relative "../examples/hosts"
+require_relative "../../lib/spin_profiler"
+require_relative "../../lib/spin_profiler/report"
+require_relative "../../lib/spin_profiler/cli"
+require_relative "../../examples/hosts"
 
 class DiagnosticsTest < Minitest::Test
-  N_PLUS_ONE_FIXTURE = File.expand_path("fixtures/n_plus_one_trace.jsonl", __dir__)
-  BATCHED_FIXTURE = File.expand_path("fixtures/batched_trace.jsonl", __dir__)
-  EXE = File.expand_path("../exe/spin-profiler", __dir__)
-  LIB = File.expand_path("../lib", __dir__)
+  N_PLUS_ONE_FIXTURE = File.expand_path("../fixtures/n_plus_one_trace.jsonl", __dir__)
+  BATCHED_FIXTURE = File.expand_path("../fixtures/batched_trace.jsonl", __dir__)
+  EXE = File.expand_path("../../exe/spin-profiler", __dir__)
+  LIB = File.expand_path("../../lib", __dir__)
 
   class StepClock < SpinProfiler::Clock
     def initialize(step = 1000, start = 0)
@@ -231,7 +227,7 @@ class DiagnosticsTest < Minitest::Test
   end
 
   def test_source_attribution_opt_in_and_no_fabricated_locations
-    root = File.expand_path("..", __dir__)
+    root = File.expand_path("../..", __dir__)
 
     # Disabled by default -> source stays empty, diagnostics reports "unavailable"
     s_off = SpinProfiler::Collector.new(clock: StepClock.new(10), run: "off", pid: 1)
@@ -253,7 +249,7 @@ class DiagnosticsTest < Minitest::Test
     end
     s_on.request_finish(200, "ok")
     src = s_on.events.find { |e| e.kind == "query.start" }.source
-    assert_match(/\Atest\/diagnostics_test\.rb:\d+\z/, src)
+    assert_match(/\Atest\/cruby\/diagnostics_test\.rb:\d+\z/, src)
     refute_includes src, root
     assert_equal src, s_on.diagnostics(slow_query_us: 0).n_plus_one[0].source
 
@@ -515,5 +511,4 @@ class DiagnosticsTest < Minitest::Test
     assert_equal 1, status_fail.exitstatus
     assert_equal "fail", JSON.parse(out_fail)["status"]
   end
-end
 end

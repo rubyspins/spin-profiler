@@ -1,13 +1,9 @@
-if RUBY_ENGINE == "spinel"
-  puts "CRuby minitest (run bundle exec rake test)"
-  exit 77
-else
 require "minitest/autorun"
 require "stringio"
-require_relative "../examples/scenario"
+require_relative "../../examples/scenario"
 
 class ContractTest < Minitest::Test
-  FIXTURE = File.join(__dir__, "fixtures", "trace.txt")
+  FIXTURE = File.join(__dir__, "..", "fixtures", "trace.txt")
 
   def capture
     out = StringIO.new
@@ -78,5 +74,4 @@ class ContractTest < Minitest::Test
     road.request("GET", "/x", 200) { db.query(1, "select", "miss", 1) { ran = true } }
     assert ran
   end
-end
 end
