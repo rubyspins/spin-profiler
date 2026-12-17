@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Avoid unused Symbol dispatch code when compiling diagnostics alongside Road.
 - Measure native Spinel build sizes, dispatch wrappers and compiler timings with `spin-profiler build`.
 
 ## 0.1.0 (2026-12-16)

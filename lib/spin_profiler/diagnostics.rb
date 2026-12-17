@@ -85,7 +85,8 @@ module SpinProfiler
         "route" => @route,
         "method" => @method,
         "request_span" => @request_span,
-        "statement" => @statement > 0 ? @statement : nil,
+        # The reader keeps Spinel from tracing diagnostic fields as JSON callbacks.
+        "statement" => statement > 0 ? statement : nil,
         "operation" => @operation,
         "source" => @source,
         "count" => @count,
