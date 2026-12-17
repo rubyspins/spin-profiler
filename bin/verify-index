@@ -1,0 +1,193 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Disposable isolated spin-index consumer verification for spin-profiler.
+# Uses a clean temporary HOME, a local git index, and fixture versions 99.0.0 / 99.1.0.
+require "fileutils"
+require "open3"
+require "tmpdir"
+
+class SpinIndexVerifier
+  class Failure < StandardError; end
+
+  ROOT = File.realpath(File.expand_path("..", __dir__))
+  FORBIDDEN_SUBPATHS = %w[cli report build_profile telemetry_export].freeze
+
+  def self.run
+    Dir.mktmpdir("spin-profiler-index-") { |dir| new(File.realpath(dir)).run }
+  end
+
+  def initialize(dir)
+    @dir = dir
+    @pkg = File.join(dir, "pkg-spin-profiler")
+    @index = File.join(dir, "index")
+    path_entries = ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).select { |p| p.start_with?("/") }
+    if ENV["SPINEL_ROOT"] && !ENV["SPINEL_ROOT"].empty?
+      path_entries.unshift(File.join(File.realpath(ENV["SPINEL_ROOT"]), "bin"))
+    end
+    @base_env = {
+      "PATH" => path_entries.uniq.join(File::PATH_SEPARATOR),
+      "TMPDIR" => dir,
+      "LC_ALL" => "C",
+      "GIT_CONFIG_GLOBAL" => File::NULL,
+      "GIT_CONFIG_NOSYSTEM" => "1",
+      "GIT_ALLOW_PROTOCOL" => "file",
+      "GIT_AUTHOR_NAME" => "Spin index fixture",
+      "GIT_AUTHOR_EMAIL" => "fixture@example.invalid",
+      "GIT_COMMITTER_NAME" => "Spin index fixture",
+      "GIT_COMMITTER_EMAIL" => "fixture@example.invalid",
+      "SPIN_INDEX" => "file://#{@index}"
+    }
+  end
+
+  def run
+    sha_99_0, sha_99_1 = build_fixture_package
+    build_fixture_index(sha_99_0, sha_99_1)
+
+    expected = File.read(File.join(ROOT, "test", "spin_index.rb.expected"))
+    smoke_src = File.read(File.join(ROOT, "test", "spin_index.rb"))
+
+    home1 = make_home("home1")
+    verify_exact_and_offline(home1, sha_99_0, smoke_src, expected)
+
+    home2 = make_home("home2")
+    verify_cold_mvs_and_hyphen(home2, sha_99_0)
+
+    puts "PASS spin-profiler isolated spin-index verification (99.0.0=#{sha_99_0[0, 10]})"
+  end
+
+  private
+
+  def make_home(name)
+    home = File.join(@dir, name)
+    FileUtils.mkdir_p(home)
+    home
+  end
+
+  def env_for(home, extra = {})
+    @base_env.merge("HOME" => home, "XDG_CACHE_HOME" => File.join(home, ".cache")).merge(extra)
+  end
+
+  def sh(dir, *cmd, home:, extra_env: {}, expect_error: nil)
+    out, err, status = Open3.capture3(env_for(home, extra_env), *cmd, chdir: dir, unsetenv_others: true)
+    combined = out + err
+    if expect_error
+      check(!status.success? && expect_error.match?(combined),
+            "#{cmd.join(' ')} should fail with #{expect_error}:\n#{combined}")
+    else
+      check(status.success?, "#{cmd.join(' ')} failed (status #{status.exitstatus}):\n#{combined}")
+    end
+    out
+  end
+
+  def check(cond, msg)
+    raise Failure, msg unless cond
+  end
+
+  def build_fixture_package
+    home = make_home("git-home")
+    FileUtils.mkdir_p(@pkg)
+    Dir.children(ROOT).each do |entry|
+      next if %w[.git build spin.lock Gemfile.lock].include?(entry) || entry.end_with?(".gem")
+      FileUtils.cp_r(File.join(ROOT, entry), File.join(@pkg, entry))
+    end
+    sh(@pkg, "git", "init", "-q", home: home)
+
+    File.write(File.join(@pkg, "spin.toml"), "[package]\nname = \"spin-profiler\"\nversion = \"99.0.0\"\n")
+    sh(@pkg, "git", "add", "-A", home: home)
+    sh(@pkg, "git", "commit", "-qm", "fixture 99.0.0", home: home)
+    sha_99_0 = sh(@pkg, "git", "rev-parse", "HEAD", home: home).strip
+
+    File.write(File.join(@pkg, "spin.toml"), "[package]\nname = \"spin-profiler\"\nversion = \"99.1.0\"\n")
+    sh(@pkg, "git", "add", "spin.toml", home: home)
+    sh(@pkg, "git", "commit", "-qm", "fixture 99.1.0", home: home)
+    sha_99_1 = sh(@pkg, "git", "rev-parse", "HEAD", home: home).strip
+
+    [sha_99_0, sha_99_1]
+  end
+
+  def build_fixture_index(sha_99_0, sha_99_1)
+    home = make_home("index-home")
+    FileUtils.mkdir_p(File.join(@index, "packages"))
+    sh(@index, "git", "init", "-q", home: home)
+    File.write(File.join(@index, "packages", "spin-profiler.toml"), <<~TOML)
+      name = "spin-profiler"
+      repo = "file://#{@pkg}"
+
+      [[release]]
+      version = "99.0.0"
+      ref = "#{sha_99_0}"
+
+      [[release]]
+      version = "99.1.0"
+      ref = "#{sha_99_1}"
+    TOML
+    sh(@index, "git", "add", "-A", home: home)
+    sh(@index, "git", "commit", "-qm", "add spin-profiler fixtures", home: home)
+  end
+
+  def verify_lock(dir, expected_version, expected_sha)
+    lock_path = File.join(dir, "spin.lock")
+    check(File.file?(lock_path), "missing spin.lock in #{dir}")
+    lock = File.read(lock_path)
+    entries = lock.split(/^\[lock\./).drop(1).to_h do |section|
+      name = section.lines.first.strip.delete_suffix("]")
+      [name, [section[/^version = "([^"]+)"$/, 1], section[/^ref = "([^"]+)"$/, 1]]]
+    end
+    expected = {"spin-profiler" => [expected_version, expected_sha]}
+    check(entries == expected, "expected lock #{expected.inspect}, got #{entries.inspect}")
+    lock
+  end
+
+  def verify_exact_and_offline(home, sha_99_0, smoke_src, expected)
+    sh(@dir, "spin", "new", "consumer_exact", home: home)
+    app = File.join(@dir, "consumer_exact")
+    sh(app, "spin", "add", "spin-profiler", "--version", "99.0.0", home: home)
+    sh(app, "spin", "lock", home: home)
+    lock_before = verify_lock(app, "99.0.0", sha_99_0)
+
+    File.write(File.join(app, "bin", "consumer_exact.rb"), smoke_src)
+    sh(app, "spin", "build", home: home)
+    actual = sh(app, File.join(app, "build", "bin", "consumer_exact"), home: home)
+    check(actual == expected, "exact consumer output mismatch:\n--- expected\n#{expected}--- actual\n#{actual}")
+
+    sh(app, "spin", "clean", home: home)
+    sh(app, "spin", "build", home: home, extra_env: {"SPIN_OFFLINE" => "1"})
+    offline = sh(app, File.join(app, "build", "bin", "consumer_exact"), home: home)
+    check(offline == expected, "offline replay output mismatch")
+    check(File.read(File.join(app, "spin.lock")) == lock_before, "offline replay modified spin.lock")
+
+    FORBIDDEN_SUBPATHS.each do |sub|
+      File.write(File.join(app, "bin", "consumer_exact.rb"), "require \"spin_profiler/#{sub}\"\n")
+      sh(app, "spin", "build", home: home, expect_error: /cannot load such file -- spin_profiler\/#{sub}/)
+    end
+  end
+
+  def verify_cold_mvs_and_hyphen(home, sha_99_0)
+    sh(@dir, "spin", "new", "consumer_mvs", home: home)
+    app = File.join(@dir, "consumer_mvs")
+    sh(app, "spin", "add", "spin-profiler", "--version", "~> 99.0", home: home)
+    sh(app, "spin", "lock", home: home)
+    verify_lock(app, "99.0.0", sha_99_0)
+
+    File.write(File.join(app, "bin", "consumer_mvs.rb"), <<~RUBY)
+      # frozen_string_literal: true
+      require "spin-profiler"
+      raise "unexpected Road" unless defined?(Road).nil?
+      raise "unexpected Spinoff" unless defined?(Spinoff).nil?
+      raise "unexpected Report" unless defined?(SpinProfiler::Report).nil?
+      raise "unexpected CLI" unless defined?(SpinProfiler::CLI).nil?
+      raise "unexpected BuildProfile" unless defined?(SpinProfiler::BuildProfile).nil?
+      raise "unexpected TelemetryExport" unless defined?(SpinProfiler::TelemetryExport).nil?
+      sink = SpinProfiler::Collector.new(run: "hyphen", pid: 0)
+      sink.request_start("GET", "/a/secret@example.com?k=v")
+      sink.request_finish(200, "ok")
+      puts "hyphen_ok: \#{sink.last_request.route}"
+    RUBY
+    sh(app, "spin", "build", home: home)
+    out = sh(app, File.join(app, "build", "bin", "consumer_mvs"), home: home).strip
+    check(out == "hyphen_ok: /a/:redacted", "unexpected hyphen consumer output: #{out.inspect}")
+  end
+end
+
+SpinIndexVerifier.run

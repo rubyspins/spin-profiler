@@ -74,6 +74,7 @@ Disabled (`nil` sink), missing (unattached/detached), and truncated captures rai
 ```sh
 bundle exec rake test
 "$SPINEL_ROOT/bin/spin" test
+SPINEL_ROOT="$SPINEL_ROOT" ruby bin/verify-index
 "$SPINEL_ROOT/bin/spinel" --strict-require examples/observer.rb -o build/observer && build/observer
 "$SPINEL_ROOT/bin/spinel" --strict-require -I lib examples/report_native.rb -o build/report_native && build/report_native
 "$SPINEL_ROOT/bin/spinel" --strict-require -I lib examples/diagnostics_native.rb -o build/diagnostics_native && build/diagnostics_native

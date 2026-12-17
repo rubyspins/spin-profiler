@@ -52,6 +52,7 @@ jobs:
       - name: Compile and run the native examples
         run: |
           "$SPINEL_ROOT/bin/spin" test
+          ruby bin/verify-index
           mkdir -p build
           "$SPINEL_ROOT/bin/spinel" --strict-require examples/observer.rb -o build/observer && build/observer
           "$SPINEL_ROOT/bin/spinel" --strict-require -I lib examples/report_native.rb -o build/report_native && build/report_native
