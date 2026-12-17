@@ -2,7 +2,12 @@
 
 ## Unreleased
 
-- Add root `spin.toml`, `spin_profiler.rb`, `spin-profiler.rb`, and `test/spin_index.rb` for `spin-index` package consumers while keeping host-only reporting, CLI, build profiling, and telemetry export isolated from native initialization.
+## 0.2.1 (2026-12-17)
+
+- Add a Spin package manifest and root loaders for `spin_profiler` and `spin-profiler`. Native consumers can use the collector, assertions and diagnostics without loading the CLI or host-only reports.
+
+## 0.2.0 (2026-12-17)
+
 - Avoid unused Symbol dispatch code when compiling diagnostics alongside Road.
 - Measure native Spinel build sizes, dispatch wrappers and compiler timings with `spin-profiler build`.
 
