@@ -1,3 +1,7 @@
+if RUBY_ENGINE == "spinel"
+  puts "CRuby minitest (run bundle exec rake test)"
+  exit 77
+else
 require "minitest/autorun"
 require "json"
 require "open3"
@@ -511,4 +515,5 @@ class DiagnosticsTest < Minitest::Test
     assert_equal 1, status_fail.exitstatus
     assert_equal "fail", JSON.parse(out_fail)["status"]
   end
+end
 end

@@ -1,5 +1,9 @@
 # frozen_string_literal: true
 
+if RUBY_ENGINE == "spinel"
+  puts "CRuby minitest (run bundle exec rake test)"
+  exit 77
+else
 require "minitest/autorun"
 require "json"
 require "open3"
@@ -428,4 +432,5 @@ class TelemetryExportTest < Minitest::Test
       assert_includes err5.string, "export failed"
     end
   end
+end
 end

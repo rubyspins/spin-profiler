@@ -1,3 +1,7 @@
+if RUBY_ENGINE == "spinel"
+  puts "CRuby minitest (run bundle exec rake test)"
+  exit 77
+else
 require "minitest/autorun"
 require "json"
 require "open3"
@@ -159,4 +163,5 @@ class CLITest < Minitest::Test
     assert_equal 1, doc["report_version"]
     assert_equal 3, doc["summary"]["request_count"]
   end
+end
 end

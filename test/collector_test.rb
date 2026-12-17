@@ -1,3 +1,7 @@
+if RUBY_ENGINE == "spinel"
+  puts "CRuby minitest (run bundle exec rake test)"
+  exit 77
+else
 require "minitest/autorun"
 require "json"
 require "open3"
@@ -542,4 +546,5 @@ class CollectorTest < Minitest::Test
     assert_includes req.phases.map(&:name), "row"
     assert_operator req.query_duration_us, :<, req.query_inclusive_us
   end
+end
 end
