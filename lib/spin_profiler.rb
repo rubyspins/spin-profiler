@@ -64,7 +64,7 @@ module SpinProfiler
   rescue StandardError
     ""
   end
-  VERSION = "0.2.0"
+  VERSION = "0.2.1"
   SCHEMA = 1
   REPORT_VERSION = 1
 

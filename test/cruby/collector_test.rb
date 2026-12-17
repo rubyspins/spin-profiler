@@ -473,9 +473,7 @@ class CollectorTest < Minitest::Test
     package_section = manifest[/^\[package\]\s*\n(.*?)(?=^\[|\z)/m, 1]
     refute_nil package_section, "spin.toml must declare [package]"
     assert_equal "spin-profiler", package_section[/^\s*name\s*=\s*"([^"]+)"/, 1]
-    if (manifest_version = package_section[/^\s*version\s*=\s*"([^"]+)"/, 1])
-      assert_equal SpinProfiler::VERSION, manifest_version
-    end
+    assert_equal SpinProfiler::VERSION, package_section[/^\s*version\s*=\s*"([^"]+)"/, 1]
 
     [
       'require "spin_profiler"; require "spin-profiler"',
