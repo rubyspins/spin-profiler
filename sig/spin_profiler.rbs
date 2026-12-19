@@ -1,0 +1,339 @@
+# Public signatures of spin-profiler's portable collector, written by hand: the part that
+# `require "spin_profiler"` loads on CRuby and in a Spinel build (sinks, reports,
+# diagnostics and assertions). They describe what the code does, not what we would like
+# it to do: Spinel builds with `--rbs sig` trust them and emit native code from them, so a
+# wrong signature here is a wrong program there. Change them with the code, and run
+# `rbs -I sig validate` and bin/check-rbs (which builds the native examples with them).
+#
+# The observer callbacks (hello, request_start, query_start ...) take untyped arguments on
+# purpose: hosts pass whatever they have, and the sink sanitizes every value itself (a
+# method outside METHODS becomes "OTHER", an unknown operation "other", a non-Integer
+# count its fallback). The host-only parts (the CLI, the report renderer, build profiles
+# and telemetry export) have no signatures yet.
+module SpinProfiler
+  VERSION: String
+  SCHEMA: Integer
+  REPORT_VERSION: Integer
+  CHECK_VERSION: Integer
+
+  METHODS: Array[String]
+  OPERATIONS: Array[String]
+  CACHES: Array[String]
+  OUTCOMES: Array[String]
+
+  DEFAULT_CAPACITY: Integer
+  DEFAULT_MAX_REQUESTS: Integer
+  DEFAULT_MAX_SPANS_PER_REQUEST: Integer
+  DEFAULT_MAX_ROUTES: Integer
+  DEFAULT_MAX_STATEMENTS: Integer
+  DEFAULT_MAX_EXPORT_BYTES: Integer
+  DEFAULT_MAX_STACK_DEPTH: Integer
+  DEFAULT_MAX_LANES: Integer
+
+  DEFAULT_N_PLUS_ONE_THRESHOLD: Integer
+  DEFAULT_REPEATED_WRITE_THRESHOLD: Integer
+  DEFAULT_SLOW_QUERY_US: Integer
+  DEFAULT_MIN_SAMPLES: Integer
+  DEFAULT_MAX_DIAGNOSTIC_GROUPS: Integer
+  DEFAULT_MAX_DIAGNOSTIC_WARNINGS: Integer
+
+  # A clock in microseconds; Clock is the monotonic one.
+  interface _Clock
+    def now_us: () -> Integer
+  end
+
+  # What attach and detach set observer= on: a Road app or a Spinoff::Database.
+  interface _Observed
+    def observer=: (untyped sink) -> untyped
+  end
+
+  # Runs the block with label as the source of the queries it makes; returns its value.
+  def self.with_source: [T] (untyped label) { () -> T } -> T
+
+  # The innermost with_source label, or "".
+  def self.current_source_label: () -> String
+
+  # Attaches sink to a Road app and to databases; returns sink.
+  def self.attach: (Sink? sink, ?road: _Observed?, ?db: _Observed?, ?dbs: Array[_Observed]?) -> Sink?
+
+  # Detaches them, closes the sink's open spans as incomplete (unless close_open: false)
+  # and its capture file.
+  def self.detach: (?Sink? sink, ?road: _Observed?, ?db: _Observed?, ?dbs: Array[_Observed]?, ?close_open: bool) -> nil
+
+  # The block's value. Raises AssertionError past max queries, and CaptureError for a nil,
+  # unattached, detached or truncated capture.
+  def self.assert_queries: [T] (Sink? sink, max: Integer, ?allow_empty: bool) { () -> T } -> T
+
+  # The block's value. Raises AssertionError for a possible N+1 (or a repeated write, with a
+  # repeated_write_threshold above 0), and CaptureError as assert_queries does.
+  def self.assert_no_n_plus_one: [T] (Sink? sink, ?threshold: Integer, ?repeated_write_threshold: Integer, ?suppress: untyped,
+                                      ?allow_empty: bool) { () -> T } -> T
+
+  # The default clock, monotonic microseconds.
+  class Clock
+    def now_us: () -> Integer
+  end
+
+  # One recorded event, as docs/events.md describes it. Absent fields are "", -1 or 0.
+  class Event
+    attr_reader kind: String
+    attr_reader lane: Integer
+    attr_reader span: Integer
+    attr_reader parent: Integer
+    attr_reader t: Integer
+    attr_reader dur: Integer
+    attr_reader method: String
+    attr_reader route: String
+    attr_reader name: String
+    attr_reader status: Integer
+    attr_reader operation: String
+    attr_reader statement: Integer
+    attr_reader rows: Integer
+    attr_reader cache: String
+    attr_reader depth: Integer
+    attr_reader source: String
+    attr_reader outcome: String
+
+    # One JSON object, fixed key order.
+    def to_json: (String run, Integer pid) -> String
+  end
+
+  # One phase of a request, with its inclusive and exclusive time.
+  class PhaseStat
+    attr_reader name: String
+    attr_reader count: Integer
+    attr_reader inclusive_us: Integer
+    attr_reader exclusive_us: Integer
+
+    def to_json: () -> String
+  end
+
+  # One completed query observation.
+  class QuerySample
+    attr_reader statement: Integer
+    attr_reader operation: String
+    attr_reader source: String
+    attr_reader dur: Integer
+    attr_reader outcome: String
+    attr_reader rows: Integer
+
+    def read?: () -> bool
+    def write?: () -> bool
+    def failed?: () -> bool
+  end
+
+  # A completed request's summary.
+  class RequestReport
+    attr_reader run: String
+    attr_reader pid: Integer
+    attr_reader lane: Integer
+    attr_reader span: Integer
+    attr_reader parent: Integer
+    attr_reader method: String
+    attr_reader route: String
+    attr_reader status: Integer
+    attr_reader outcome: String
+    attr_reader incomplete: bool
+    attr_reader elapsed_us: Integer
+    attr_reader phases: Array[PhaseStat]
+    attr_reader query_count: Integer
+    attr_reader query_duration_us: Integer
+    attr_reader query_inclusive_us: Integer
+
+    # -1 when no query was timed.
+    attr_reader slowest_query_id: Integer
+    attr_reader slowest_query_us: Integer
+    attr_reader transaction_count: Integer
+    attr_reader dropped_spans: Integer
+    attr_reader query_samples: Array[QuerySample]
+
+    def incomplete?: () -> bool
+
+    # The live summary line.
+    def to_line: (?Integer dropped_events) -> String
+    def to_json: () -> String
+  end
+
+  # A completed query or transaction outside any request.
+  class StandaloneReport
+    attr_reader run: String
+    attr_reader pid: Integer
+    attr_reader lane: Integer
+    attr_reader span: Integer
+    attr_reader kind: String
+    attr_reader operation: String
+    attr_reader statement: Integer
+    attr_reader source: String
+    attr_reader outcome: String
+    attr_reader incomplete: bool
+    attr_reader elapsed_us: Integer
+    attr_reader query_count: Integer
+    attr_reader query_duration_us: Integer
+    attr_reader query_inclusive_us: Integer
+    attr_reader slowest_query_id: Integer
+    attr_reader slowest_query_us: Integer
+    attr_reader transaction_count: Integer
+    attr_reader dropped_spans: Integer
+
+    def incomplete?: () -> bool
+    def to_line: (?Integer dropped_events) -> String
+    def to_json: () -> String
+  end
+
+  # A bounded, rotating, 0600 local capture file.
+  class CaptureWriter
+    DEFAULT_MAX_BYTES: Integer
+    DEFAULT_MAX_FILES: Integer
+
+    attr_reader path: String
+    attr_reader max_bytes: Integer
+    attr_reader max_files: Integer
+    attr_reader errors: Integer
+    attr_reader dropped: Integer
+    attr_reader rotations: Integer
+
+    def disabled?: () -> bool
+  end
+
+  # The observer that Road and Spinoff call. Events, requests and standalone traces are
+  # kept in bounded rings; subclasses can override on_event, on_request and on_standalone.
+  class Sink
+    attr_reader run: String
+    attr_reader pid: Integer
+    attr_reader capacity: Integer
+    attr_reader orphans: Integer
+    attr_reader skipped: Integer
+    attr_reader internal_errors: Integer
+    attr_reader write_errors: Integer
+    attr_reader dropped_spans: Integer
+    attr_reader dropped_routes: Integer
+    attr_reader dropped_statements: Integer
+    attr_reader export_dropped: Integer
+    attr_reader max_requests: Integer
+    attr_reader max_spans_per_request: Integer
+    attr_reader max_routes: Integer
+    attr_reader max_statements: Integer
+    attr_reader max_export_bytes: Integer
+    attr_reader capture_source: bool
+
+    # Limits that are not Integers fall back to their defaults.
+    def initialize: (?_Clock clock, ?untyped run, ?untyped pid, ?untyped capacity, ?max_requests: untyped,
+                     ?max_spans_per_request: untyped, ?max_routes: untyped, ?max_statements: untyped,
+                     ?max_export_bytes: untyped, ?report_io: untyped, ?capture_path: String?,
+                     ?max_file_bytes: Integer, ?max_files: Integer, ?capture_source: untyped, ?app_root: String?) -> void
+
+    def attached?: () -> bool
+    def detached?: () -> bool
+    def mark_attached: () -> self
+    def mark_detached: () -> self
+
+    # Analyzes the retained requests for N+1 loops, repeated writes and slow queries.
+    def diagnostics: (?n_plus_one_threshold: Integer, ?repeated_write_threshold: Integer, ?slow_query_us: Integer,
+                      ?min_samples: Integer, ?suppress: untyped, ?max_groups: Integer, ?max_warnings: Integer) -> DiagnosticsResult
+
+    def dropped: () -> Integer
+    def dropped_requests: () -> Integer
+    def dropped_standalone: () -> Integer
+    def events: () -> Array[Event]
+    def requests: () -> Array[RequestReport]
+    def standalone: () -> Array[StandaloneReport]
+    def last_request: () -> RequestReport?
+    def capture_writer: () -> CaptureWriter?
+
+    # Hooks for subclasses.
+    def on_event: (Event event) -> void
+    def on_request: (RequestReport report) -> void
+    def on_standalone: (StandaloneReport report) -> void
+
+    # In a forked child: drops what was recorded, keeps the configuration.
+    def reset_after_fork: (?untyped run, ?untyped pid) -> nil
+
+    # The observer callbacks. Every argument is sanitized; none raises into the host.
+    def hello: (untyped host, untyped capabilities) -> void
+    def request_start: (untyped method, untyped route) -> void
+    def request_finish: (untyped status, untyped outcome) -> void
+    def phase_start: (untyped name) -> void
+    def phase_finish: (untyped outcome) -> void
+    def query_start: (untyped statement, untyped operation, untyped cache, untyped source) -> void
+    def query_finish: (untyped rows, untyped outcome) -> void
+    def transaction_start: (untyped depth, untyped source) -> void
+    def transaction_finish: (untyped outcome) -> void
+
+    # Ends every open span as "incomplete".
+    def close_open: () -> nil
+
+    # Closes the capture file, if any.
+    def close: () -> nil
+
+    # The newest events that fit in max_bytes, one JSON line each.
+    def to_jsonl: (?untyped max_bytes) -> String
+
+    # The versioned JSON report of retained requests and standalone traces.
+    def to_report_json: () -> String
+  end
+
+  # A Sink with development defaults: run "dev" and this process's pid.
+  class Collector < Sink
+    def initialize: (?clock: _Clock, ?run: untyped, ?pid: untyped, ?capacity: untyped, ?max_requests: untyped,
+                     ?max_spans_per_request: untyped, ?max_routes: untyped, ?max_statements: untyped,
+                     ?max_export_bytes: untyped, ?report_io: untyped, ?capture_path: String?,
+                     ?max_file_bytes: Integer, ?max_files: Integer, ?capture_source: untyped, ?app_root: String?) -> void
+  end
+
+  # One finding: "n_plus_one", "repeated_write" or "slow_query".
+  class Diagnostic
+    attr_reader kind: String
+    attr_reader route: String
+    attr_reader method: String
+    attr_reader request_span: Integer
+    attr_reader statement: Integer
+    attr_reader operation: String
+    attr_reader source: String
+    attr_reader count: Integer
+    attr_reader failed_count: Integer
+    attr_reader total_us: Integer
+    attr_reader max_us: Integer
+    attr_reader threshold: Integer
+    attr_reader advice: String
+
+    # Slow queries and repeated writes are advisory; an N+1 is not.
+    def advisory?: () -> bool
+    def to_line: () -> String
+    def to_h: () -> Hash[String, untyped]
+    def to_json: () -> String
+  end
+
+  class DiagnosticsResult
+    attr_reader diagnostics: Array[Diagnostic]
+    attr_reader dropped_groups: Integer
+    attr_reader dropped_warnings: Integer
+    attr_reader suppressed_count: Integer
+    attr_reader transaction_control_count: Integer
+    attr_reader analyzed_requests: Integer
+
+    def n_plus_one: () -> Array[Diagnostic]
+    def slow_queries: () -> Array[Diagnostic]
+    def repeated_writes: () -> Array[Diagnostic]
+    def empty?: () -> bool
+    def to_text: () -> String
+  end
+
+  class Diagnostics
+    # requests are RequestReports, or the request captures of an assertion scope.
+    def self.analyze: (Array[untyped] requests, ?n_plus_one_threshold: Integer, ?repeated_write_threshold: Integer,
+                       ?slow_query_us: Integer, ?min_samples: Integer, ?suppress: untyped, ?max_groups: Integer,
+                       ?max_warnings: Integer) -> DiagnosticsResult
+  end
+
+  # A failed performance assertion: status "fail", with the numbers in result.
+  class AssertionError < StandardError
+    attr_reader status: String
+    attr_reader result: Hash[String, untyped]
+
+    def initialize: (String message, ?status: String, ?result: Hash[String, untyped]?) -> void
+  end
+
+  # A capture that cannot prove anything: status "disabled", "missing" or "truncated".
+  class CaptureError < AssertionError
+  end
+end

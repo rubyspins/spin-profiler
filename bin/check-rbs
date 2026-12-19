@@ -1,0 +1,30 @@
+#!/bin/sh
+# Builds the native examples and the package smoke test with the signatures in sig/ and
+# compares each binary's output with CRuby's. The builds are seeded with sig/ (--rbs sig),
+# refused at compile time if the code contradicts a signature or drops one (--strict-rbs),
+# and compiled with -DSP_RBS_CHECK, so a value that reaches a seeded slot with another
+# type aborts the run.
+#
+#   SPINEL_ROOT=/path/to/spinel bin/check-rbs
+set -eu
+cd "$(dirname "$0")/.."
+: "${SPINEL_ROOT:?set SPINEL_ROOT to a built Spinel checkout}"
+export LANG="${LANG:-en_US.UTF-8}"
+mkdir -p build/rbs
+status=0
+for src in examples/observer.rb examples/report_native.rb examples/diagnostics_native.rb examples/fork_native.rb test/spin_index.rb; do
+  name=$(basename "$src" .rb)
+  ruby -I lib "$src" > "build/rbs/$name-ruby.txt" 2>&1 || status=1
+  if "$SPINEL_ROOT/bin/spinel" --strict-require --no-inline-rbs --rbs sig --strict-rbs "--cc=${CC:-cc} -DSP_RBS_CHECK" \
+       -I lib "$src" -o "build/rbs/$name" > "build/rbs/$name.build.log" 2>&1; then
+    "build/rbs/$name" > "build/rbs/$name-rbs.txt" 2>&1 || status=1
+    if diff "build/rbs/$name-ruby.txt" "build/rbs/$name-rbs.txt" > "build/rbs/$name.diff"; then
+      echo "$name: CRuby and the signed build agree ($(($(wc -l < "build/rbs/$name-ruby.txt") + 0)) lines)"
+    else
+      echo "$name: outputs differ (build/rbs/$name.diff)"; status=1
+    fi
+  else
+    echo "$name: build failed (build/rbs/$name.build.log)"; grep -v '^warning' "build/rbs/$name.build.log" | tail -n 5; status=1
+  fi
+done
+exit $status
