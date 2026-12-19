@@ -18,9 +18,12 @@ Gem::Specification.new do |spec|
     "docs/events.md",
     "docs/telemetry-export.md",
     "exe/spin-profiler",
-    *Dir.glob("lib/**/*.rb", base: __dir__).sort
+    *Dir.glob("lib/**/*.rb", base: __dir__).sort,
+    *Dir.glob("sig/**/*.rbs", base: __dir__).sort
   ]
   spec.bindir = "exe"
   spec.executables = ["spin-profiler"]
   spec.require_paths = ["lib"]
+  # rbs -I sig validate checks the signatures in sig/ (CI runs it).
+  spec.add_development_dependency "rbs", ">= 3.4", "< 5"
 end

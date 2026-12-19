@@ -69,12 +69,28 @@ SpinProfiler.assert_no_n_plus_one(sink, threshold: 3) { ... }
 
 Disabled (`nil` sink), missing (unattached/detached), and truncated captures raise `SpinProfiler::CaptureError` instead of passing silently. Enable relative project source attribution on CRuby with `capture_source: true` (off by default), or pass explicit labels with `SpinProfiler.with_source("app/file.rb:12") { ... }` on both CRuby and native.
 
+## Type signatures
+
+The gem ships RBS signatures in `sig/spin_profiler.rbs` for the portable collector that
+`require "spin_profiler"` loads: `Sink` and `Collector`, the reports and events,
+diagnostics, `attach`, `detach`, `with_source` and the assertions. The observer
+callbacks take untyped arguments, since the sink sanitizes whatever a host passes. The
+CLI, the report renderer, build profiles and telemetry export have no signatures yet.
+Editors and type checkers that read RBS pick them up from the installed gem, and
+`rbs -I sig validate` checks them.
+
+Spinel can take them too (`--rbs`). It trusts a signature and emits native code from it,
+so pass `--strict-rbs` with it, which refuses a build where the code contradicts or
+silently drops a signature. `bin/check-rbs` builds the native examples that way and
+compares them with CRuby.
+
 ## Verify
 
 ```sh
 bundle exec rake test
 "$SPINEL_ROOT/bin/spin" test
 SPINEL_ROOT="$SPINEL_ROOT" ruby bin/verify-index
+SPINEL_ROOT="$SPINEL_ROOT" bin/check-rbs     # the native examples built with sig/
 "$SPINEL_ROOT/bin/spinel" --strict-require examples/observer.rb -o build/observer && build/observer
 "$SPINEL_ROOT/bin/spinel" --strict-require -I lib examples/report_native.rb -o build/report_native && build/report_native
 "$SPINEL_ROOT/bin/spinel" --strict-require -I lib examples/diagnostics_native.rb -o build/diagnostics_native && build/diagnostics_native

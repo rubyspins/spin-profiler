@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- RBS signatures in `sig/spin_profiler.rbs` for the portable collector (`Sink`,
+  `Collector`, reports, events, diagnostics, `attach`, `detach`, `with_source` and the
+  assertions), shipped in the gem. CI validates them with `rbs`, and `bin/check-rbs`
+  builds the native examples and the package smoke test with them under Spinel's
+  `--strict-rbs` and `-DSP_RBS_CHECK`, compared with CRuby.
+
 ## 0.2.1 (2026-12-17)
 
 - Add a Spin package manifest and root loaders for `spin_profiler` and `spin-profiler`. Native consumers can use the collector, assertions and diagnostics without loading the CLI or host-only reports.

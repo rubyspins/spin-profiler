@@ -23,6 +23,7 @@ jobs:
         with:
           ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
+      - run: bundle exec rbs -I sig validate
       - run: bundle exec rake test
 
   native:
@@ -61,3 +62,5 @@ jobs:
           "$SPINEL_ROOT/bin/spinel" --strict-require -I lib examples/report_native.rb -o build/report_native && build/report_native
           "$SPINEL_ROOT/bin/spinel" --strict-require -I lib examples/diagnostics_native.rb -o build/diagnostics_native && build/diagnostics_native
           "$SPINEL_ROOT/bin/spinel" --strict-require -I lib examples/fork_native.rb -o build/fork_native && build/fork_native
+      - name: Build them with the signatures in sig/ and compare with CRuby
+        run: bin/check-rbs
