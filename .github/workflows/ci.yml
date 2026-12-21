@@ -9,7 +9,7 @@ concurrency:
 permissions:
   contents: read
 env:
-  SPINEL_REV: 4179478788f298873e8206d07c503f664bd90723 # as Spin Road
+  SPINEL_REV: 855c5f019647f09c7ef45c47a0dd4535e5b09670 # as Spin Road
 jobs:
   test:
     runs-on: ubuntu-24.04
