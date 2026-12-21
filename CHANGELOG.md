@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.2 (2026-12-21)
 
 - RBS signatures in `sig/spin_profiler.rbs` for the portable collector (`Sink`,
   `Collector`, reports, events, diagnostics, `attach`, `detach`, `with_source` and the
