@@ -64,3 +64,5 @@ jobs:
           "$SPINEL_ROOT/bin/spinel" --strict-require -I lib examples/fork_native.rb -o build/fork_native && build/fork_native
       - name: Build them with the signatures in sig/ and compare with CRuby
         run: bin/check-rbs
+      - name: Compile the spin-profiler command and compare it with CRuby
+        run: bin/check-cli

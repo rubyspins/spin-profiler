@@ -91,6 +91,7 @@ bundle exec rake test
 "$SPINEL_ROOT/bin/spin" test
 SPINEL_ROOT="$SPINEL_ROOT" ruby bin/verify-index
 SPINEL_ROOT="$SPINEL_ROOT" bin/check-rbs     # the native examples built with sig/
+SPINEL_ROOT="$SPINEL_ROOT" bin/check-cli     # the spin-profiler command, native and CRuby
 "$SPINEL_ROOT/bin/spinel" --strict-require examples/observer.rb -o build/observer && build/observer
 "$SPINEL_ROOT/bin/spinel" --strict-require -I lib examples/report_native.rb -o build/report_native && build/report_native
 "$SPINEL_ROOT/bin/spinel" --strict-require -I lib examples/diagnostics_native.rb -o build/diagnostics_native && build/diagnostics_native
