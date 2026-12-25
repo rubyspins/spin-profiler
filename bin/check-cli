@@ -1,0 +1,89 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Compiles exe/spin-profiler with Spinel, then runs it and the CRuby command on the
+# sample captures and compares exit status, stdout, stderr and the exported file.
+#
+#   SPINEL_ROOT=/path/to/spinel bin/check-cli
+require "fileutils"
+require "open3"
+require "rbconfig"
+require "tmpdir"
+
+ROOT = File.expand_path("..", __dir__)
+SPINEL = File.expand_path("bin/spinel", ENV.fetch("SPINEL_ROOT") { abort "set SPINEL_ROOT to a built Spinel checkout" })
+EXE = File.join(ROOT, "exe/spin-profiler")
+LIB = File.join(ROOT, "lib")
+NATIVE = File.join(ROOT, "build/spin-profiler")
+CAPTURES = Dir[File.join(ROOT, "test/fixtures/*.jsonl")].sort
+abort "no sample captures in test/fixtures" if CAPTURES.empty?
+
+# An export has random IDs and the time it ran. Number the IDs in order of appearance and
+# count times from the first one on the line, so links between IDs and durations still
+# have to match. Byte counts vary with the digits of the times.
+def mask(text)
+  ids = {}
+  text.lines.map do |line|
+    base = line[/"timestamp":([0-9.]+)/, 1].to_f
+    line.gsub(/"((?:event|trace|span|parent_span)_id)":"(\h+)"/) { %("#{$1}":"#{ids[$2] ||= "id#{ids.size + 1}"}") }
+        .gsub(/"((?:start_)?timestamp)":([0-9.]+)/) { %("#{$1}":#{($2.to_f - base).round(6)}) }
+        .gsub(/"sent_at":"\d{4}-\d\d-\d\dT[\d:.]+Z"/, '"sent_at":"now"')
+        .gsub(/"(length|bytes)":\d+/, '"\1":0')
+        .gsub(/\(\d+ bytes,/, "(0 bytes,")
+  end.join
+end
+
+def observe(command, args, stdin)
+  Dir.mktmpdir("spin-profiler-cli-") do |dir|
+    out, err, status = Open3.capture3(*command, *args, stdin_data: stdin, chdir: dir)
+    file = File.join(dir, "out.jsonl")
+    written = File.exist?(file) ? format("mode %o\n", File.stat(file).mode & 0o777) + File.read(file) : ""
+    {"exit status" => (status.exitstatus || status).to_s, "stdout" => out, "stderr" => err, "out.jsonl" => written}
+  end
+end
+
+# The first line that differs, from just before the difference.
+def first_difference(ruby, native)
+  a, b = ruby.lines, native.lines
+  line = (0..a.size).find { |i| a[i] != b[i] }
+  a, b = a[line].to_s, b[line].to_s
+  from = [(0..a.size).find { |i| a[i] != b[i] } - 40, 0].max
+  "  line #{line + 1}, CRuby:  #{a[from, 160].inspect}\n  line #{line + 1}, native: #{b[from, 160].inspect}"
+end
+
+cases = [[], %w[help], %w[version], %w[bogus], %w[report --bogus], %w[report missing.jsonl], %w[export --summary-json],
+         %w[report --help], %w[check --help], %w[export --help], %w[build --help]].map { |args| [args, ""] }
+CAPTURES.each do |path|
+  cases << [["report", path], ""] << [["report", "--format", "json", "--pretty", path], ""]
+  cases << [["check", path], ""] << [["check", "--format", "json", path], ""]
+  cases << [["export", path], ""] << [["export", "-o", "out.jsonl", path], ""]
+  cases << [["export", "-o", "out.jsonl", "--summary-json", path], ""]
+  cases << [["report"], File.read(path)] << [["report", "--max-bytes", "100", path], ""]
+end
+
+FileUtils.mkdir_p(File.dirname(NATIVE))
+log, status = Open3.capture2e(SPINEL, "--strict-require", "-I", LIB, EXE, "-o", NATIVE)
+abort "#{log}exe/spin-profiler does not compile" unless status.success?
+
+# Four at a time: starting CRuby is most of the run.
+queue = Queue.new
+cases.each_with_index { |test, i| queue << [i, *test] }
+queue.close
+reports = Array.new(cases.size)
+Array.new(4) do
+  Thread.new do
+    while (i, args, stdin = queue.pop)
+      ruby = observe([RbConfig.ruby, "-I", LIB, EXE], args, stdin)
+      native = observe([NATIVE], args, stdin)
+      [ruby, native].each { |seen| seen.transform_values! { |text| mask(text) } } if args.first == "export"
+      reports[i] = ruby.keys.reject { |key| ruby[key] == native[key] }.map do |key|
+        "spin-profiler #{args.join(" ")}: #{key} differs\n#{first_difference(ruby[key], native[key])}"
+      end
+    end
+  end
+end.each(&:join)
+
+failures = reports.count(&:any?)
+puts reports.flatten
+abort "#{failures} of #{cases.size} commands differ" if failures.positive?
+puts "PASS spin-profiler: CRuby and native agree on #{cases.size} commands"
