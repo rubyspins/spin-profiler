@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.4 (2026-12-25)
+
+- Checked with [Spinel 2026.12.22.1](https://github.com/matz/spinel/releases/tag/2026.12.22.1), the official
+  release, instead of our fork. The gem's behavior does not change.
+
 ## 0.2.3 (2026-12-25)
 
 - The `spin-profiler` command is checked under Spinel: CI compiles it on macOS and Linux
