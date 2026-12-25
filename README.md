@@ -35,7 +35,7 @@ To disable: omit the dev entry point (or unset `SPIN_PROFILER` as in [examples/d
 
 For native Spinel builds, select the dev entry point at build time using literal `require "spin_profiler"` (or `require "spin-profiler"`). The Spinel package exposes the portable collector, diagnostics, and assertions without pulling in host-only reporting, CLI, or telemetry export dependencies (see [examples/report_native.rb](examples/report_native.rb) and [test/spin_index.rb](test/spin_index.rb)).
 
-## CLI report and check (CRuby)
+## CLI report and check
 
 ```sh
 spin-profiler report tmp/profile.jsonl
@@ -48,6 +48,12 @@ spin-profiler export --output tmp/trace.envelope tmp/profile.jsonl
 `check` exit codes: `0` pass (timing warnings are advisory by default), `1` deterministic budget/N+1 failure (or `--fail-on-slow` / `--fail-on-repeated-write`), `2` usage/unreadable/missing capture, `3` incomplete or truncated capture (override with `--allow-incomplete`).
 
 Offline telemetry envelope export is opt-in via `require "spin_profiler/telemetry_export"` or `spin-profiler export` (zero runtime dependencies, `0600` local file output, no network delivery; see [docs/telemetry-export.md](docs/telemetry-export.md)).
+
+The command also compiles with Spinel, into a binary that runs without Ruby. CI checks that `report`, `check` and `export` match CRuby on the sample captures. From a checkout:
+
+```sh
+"$SPINEL_ROOT/bin/spinel" --strict-require -I lib exe/spin-profiler -o build/spin-profiler
+```
 
 ## Profile a Spinel build (CRuby)
 

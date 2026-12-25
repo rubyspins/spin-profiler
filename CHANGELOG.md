@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.3 (2026-12-25)
+
+- The `spin-profiler` command is checked under Spinel: CI compiles it on macOS and Linux
+  and compares `report`, `check` and `export` with CRuby on the sample captures. The README
+  shows how to build it. The gem's behavior does not change.
+
 ## 0.2.2 (2026-12-21)
 
 - RBS signatures in `sig/spin_profiler.rbs` for the portable collector (`Sink`,
