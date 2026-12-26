@@ -8,6 +8,9 @@ require "tmpdir"
 module SpinProfiler
   # CRuby CLI only. Measure the exact C given to cc in one native build.
   module BuildProfile
+    # Phases of Spinel's type analysis, with the rounds it took. An older Spinel prints none of them.
+    ANALYSIS = %w[analysis analysis_fixpoint analysis_renarrow].freeze
+
     module_function
 
     def run(argv, out, err)
@@ -19,10 +22,12 @@ module SpinProfiler
         o.banner = "Usage: spin-profiler build [options] FILE"
         o.on("--spinel PATH", "Spinel executable") { |v| compiler = v }
         o.on("-I DIR", "Add a require path (repeatable)") { |v| flags.push("-I", v) }
+        o.on("--rbs DIR", "Give Spinel the signatures of a directory (repeatable)") { |v| flags.push("--rbs", v) }
         o.on("-f", "--format FORMAT", %w[text json], "text or json") { |v| format = v }
         o.on("--max-c-bytes N", Integer) { |v| limits[:c_bytes] = v }
         o.on("--max-binary-bytes N", Integer) { |v| limits[:binary_bytes] = v }
         o.on("--max-cc-ms N", Float) { |v| limits[:cc_total_ms] = v }
+        o.on("--max-analysis-ms N", Float) { |v| limits[:analysis_ms] = v }
         o.on("-h", "--help") { out.puts o; return 0 }
       end
       parser.parse!(argv)
@@ -30,6 +35,7 @@ module SpinProfiler
       raise ArgumentError, "budgets must be positive" unless limits.values.all? { |n| n.positive? && n.finite? }
 
       stats = measure(compiler, flags, File.expand_path(argv.first))
+      raise ArgumentError, "this Spinel does not time its analysis" if limits.key?(:analysis_ms) && !stats.key?(:analysis_ms)
       stats[:exceeded] = limits.keys.select { |key| stats.fetch(key) > limits[key] }
       if format == "json"
         out.puts JSON.generate(stats)
@@ -67,7 +73,17 @@ module SpinProfiler
           raise IOError, "missing #{phase} timing" unless ms
           stats[:"#{phase}_ms"] = Float(ms)
         end
-        stats
+        stats.merge(analysis_times(log))
+      end
+    end
+
+    def analysis_times(log)
+      ANALYSIS.each_with_object({}) do |phase, times|
+        match = log.match(/^spinel-timing: phase=#{phase} ms=(\d+(?:\.\d+)?)(?: rounds=(\d+))?/)
+        next unless match
+
+        times[:"#{phase}_ms"] = Float(match[1])
+        times[:"#{phase}_rounds"] = Integer(match[2]) if match[2]
       end
     end
   end

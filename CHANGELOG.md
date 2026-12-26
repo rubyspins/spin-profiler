@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `spin-profiler build` reports the time and rounds of Spinel's type analysis (`analysis_ms`,
+  `analysis_fixpoint_ms`, `analysis_renarrow_ms`) and can limit it with `--max-analysis-ms`. `--rbs`
+  gives Spinel signatures, as `-I` gives it require paths.
+
 ## 0.2.4 (2026-12-25)
 
 - Checked with [Spinel 2026.12.22.1](https://github.com/matz/spinel/releases/tag/2026.12.22.1), the official

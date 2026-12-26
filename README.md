@@ -62,7 +62,9 @@ spin-profiler build -I lib app.rb
 spin-profiler build --spinel ./bin/spinel --format json --max-c-bytes 1500000 --max-cc-ms 6000 app.rb
 ```
 
-Compiles once with `--strict-require --jobs=1 --timing` and never runs the binary. The compiler defaults to `$SPINEL_ROOT/bin/spinel`, then `spinel` on PATH. Repeat `-I` for dependencies. The command uses Spinel's `SPINEL_SKIP_BUILD_IF` hook to copy the generated C into a private temporary directory, removed with the binary after measurement.
+Compiles once with `--strict-require --jobs=1 --timing` and never runs the binary. The compiler defaults to `$SPINEL_ROOT/bin/spinel`, then `spinel` on PATH. Repeat `-I` for dependencies and `--rbs` for signatures. The command uses Spinel's `SPINEL_SKIP_BUILD_IF` hook to copy the generated C into a private temporary directory, removed with the binary after measurement.
+
+`analysis_ms` is the time Spinel spent finding types, most of a large program's build. `analysis_fixpoint_ms` and `analysis_renarrow_ms` are its two repeated parts, each with its `_rounds`. Limit it with `--max-analysis-ms`. To see which of the compiler's functions take that time, sample the compiler with the system's profiler (`sample` on macOS, `perf` on Linux).
 
 Compare `c_bytes` (excluding `#line`), `binary_bytes`, `codegen_program_ms` and `cc_total_ms` on the same machine. Counts of built-in wrappers and Method thunks use Spinel's generated function names and can change between revisions. Budgets are optional. Use `--max-binary-bytes` to limit linked size. Exit codes are 0 for success, 1 for exceeded budgets and 2 for usage or measurement errors. Prefer byte limits in shared CI because timings vary with load.
 
