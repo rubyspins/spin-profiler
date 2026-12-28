@@ -1,5 +1,3 @@
-# frozen_string_literal: true
-
 # Portable Spinel and CRuby smoke test for spin-profiler package consumers.
 require "spin_profiler"
 version_before = SpinProfiler::VERSION

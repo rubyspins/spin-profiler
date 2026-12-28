@@ -1,3 +1,5 @@
+# frozen_string_literal: true
+
 # Contract v1: see docs/events.md. No dependencies, no metaprogramming.
 require_relative "spin_profiler/capture_writer"
 require_relative "spin_profiler/diagnostics"

@@ -1,6 +1,4 @@
 #!/usr/bin/env ruby
-# frozen_string_literal: true
-
 # Compiles exe/spin-profiler with Spinel, then runs it and the CRuby command on the
 # sample captures and compares exit status, stdout, stderr and the exported file.
 #
@@ -9,6 +7,9 @@ require "fileutils"
 require "open3"
 require "rbconfig"
 require "tmpdir"
+
+# The programs it runs freeze their string literals, as Spinel does.
+ENV["RUBYOPT"] = [ENV["RUBYOPT"], "--enable-frozen-string-literal"].compact.join(" ")
 
 ROOT = File.expand_path("..", __dir__)
 SPINEL = File.expand_path("bin/spinel", ENV.fetch("SPINEL_ROOT") { abort "set SPINEL_ROOT to a built Spinel checkout" })

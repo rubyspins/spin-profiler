@@ -145,31 +145,6 @@ Style/FileOpen:
     - 'lib/spin_profiler/capture_writer.rb'
 
 # This cop supports unsafe autocorrection (--autocorrect-all).
-# Configuration parameters: EnforcedStyle.
-# SupportedStyles: always, always_true, never
-Style/FrozenStringLiteralComment:
-  Exclude:
-    - 'examples/bench.rb'
-    - 'examples/dev_boot.rb'
-    - 'examples/diagnostics_native.rb'
-    - 'examples/fork_native.rb'
-    - 'examples/hosts.rb'
-    - 'examples/observer.rb'
-    - 'examples/report_native.rb'
-    - 'examples/scenario.rb'
-    - 'lib/spin-profiler.rb'
-    - 'lib/spin_profiler.rb'
-    - 'lib/spin_profiler/assertions.rb'
-    - 'lib/spin_profiler/capture_writer.rb'
-    - 'lib/spin_profiler/cli.rb'
-    - 'lib/spin_profiler/diagnostics.rb'
-    - 'lib/spin_profiler/report.rb'
-    - 'test/cruby/cli_test.rb'
-    - 'test/cruby/collector_test.rb'
-    - 'test/cruby/contract_test.rb'
-    - 'test/cruby/diagnostics_test.rb'
-
-# This cop supports unsafe autocorrection (--autocorrect-all).
 Style/IdenticalConditionalBranches:
   Exclude:
     - 'lib/spin_profiler.rb'

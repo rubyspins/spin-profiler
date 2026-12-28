@@ -1,3 +1,5 @@
+# frozen_string_literal: true
+
 # Opt-in block performance assertions (`assert_queries`, `assert_no_n_plus_one`).
 # Distinguishes disabled, missing, and truncated captures from a clean pass,
 # and always cleans up assertion scopes on exceptions.
