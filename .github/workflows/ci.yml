@@ -9,6 +9,9 @@ concurrency:
 permissions:
   contents: read
 jobs:
+  lint:
+    uses: rubyspins/.github/.github/workflows/lint.yml@main
+
   test:
     runs-on: ubuntu-24.04
     strategy:
