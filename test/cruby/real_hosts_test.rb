@@ -1,5 +1,3 @@
-# frozen_string_literal: true
-
 # The profiler attached to the released spin-road and spin-off gems, not to examples/hosts.rb.
 require "minitest/autorun"
 require "tmpdir"

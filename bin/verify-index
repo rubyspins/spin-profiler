@@ -1,10 +1,11 @@
 #!/usr/bin/env ruby
-# frozen_string_literal: true
-
 # Exercise only the files in the gem, using a local package index and cold caches.
 require "fileutils"
 require "open3"
 require "tmpdir"
+
+# The programs it runs freeze their string literals, as Spinel does.
+ENV["RUBYOPT"] = [ENV["RUBYOPT"], "--enable-frozen-string-literal"].compact.join(" ")
 
 ROOT = File.expand_path("..", __dir__)
 Dir.chdir(ROOT)
