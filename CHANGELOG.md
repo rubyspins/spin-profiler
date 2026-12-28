@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1 (2026-12-28)
+
+- The code is formatted with [spin-lint](https://github.com/rubyspins/spin-lint). The gem's behavior does not change.
+
 ## 0.3.0 (2026-12-26)
 
 - `spin-profiler build` reports the time and rounds of Spinel's type analysis (`analysis_ms`,
