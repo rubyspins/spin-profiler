@@ -17,7 +17,7 @@ module SpinProfiler
     DEFAULT_ENVIRONMENT = "development"
     DEFAULT_MAX_REQUESTS = 10_000
     DEFAULT_MAX_SPANS_PER_REQUEST = 10_000
-    REQUEST_ID_POLICIES = [:omit, :allow, :trace_id].freeze
+    REQUEST_ID_POLICIES = %i[omit allow trace_id].freeze
 
     # Wire-compatible JSON string and number formatting (matches SpinelTelemetry::Json).
     module JsonEncoder
@@ -51,9 +51,7 @@ module SpinProfiler
         "#{sec}.#{six_digits(usec)}"
       end
 
-      def self.iso8601(time)
-        time.getutc.strftime("%Y-%m-%dT%H:%M:%S.%LZ")
-      end
+      def self.iso8601(time) = time.getutc.strftime("%Y-%m-%dT%H:%M:%S.%LZ")
 
       def self.six_digits(n)
         text = n.to_i.to_s
@@ -170,10 +168,10 @@ module SpinProfiler
     # Result of an offline export run.
     class Result
       attr_reader :envelopes, :bytes, :event_count, :request_count, :exported_count,
-                  :incomplete_count, :skipped_standalone, :orphans, :corrupt_lines,
-                  :unsupported_lines, :dropped_input_events, :dropped_requests,
-                  :dropped_spans, :dropped_envelopes, :rejected_request_ids,
-                  :truncated
+        :incomplete_count, :skipped_standalone, :orphans, :corrupt_lines,
+        :unsupported_lines, :dropped_input_events, :dropped_requests,
+        :dropped_spans, :dropped_envelopes, :rejected_request_ids,
+        :truncated
 
       def initialize(envelopes:, bytes:, event_count:, request_count:, exported_count:,
                      incomplete_count:, skipped_standalone:, orphans:, corrupt_lines:,
@@ -199,13 +197,9 @@ module SpinProfiler
 
       def truncated? = @truncated
 
-      def total_dropped
-        @dropped_input_events + @dropped_requests + @dropped_spans + @dropped_envelopes
-      end
+      def total_dropped = @dropped_input_events + @dropped_requests + @dropped_spans + @dropped_envelopes
 
-      def payload
-        @envelopes.join
-      end
+      def payload = @envelopes.join
 
       def to_h
         {
@@ -316,9 +310,7 @@ module SpinProfiler
       return [nil, nil] if dsn_text.nil? || dsn_text.to_s.empty?
 
       s = dsn_text.to_s.strip
-      unless s.start_with?("http://") || s.start_with?("https://")
-        raise ArgumentError, "DSN must start with http:// or https://"
-      end
+      raise ArgumentError, "DSN must start with http:// or https://" unless s.start_with?("http://", "https://")
 
       scheme_end = s.index("://")
       scheme = s[0, scheme_end]
@@ -346,9 +338,8 @@ module SpinProfiler
       return fallback if text.nil? || !text.is_a?(String) || text.empty?
 
       s = text.dup
-      unless JsonEncoder.utf8_bytes?(s, s.bytesize)
-        return fallback
-      end
+      return fallback unless JsonEncoder.utf8_bytes?(s, s.bytesize)
+
       s.force_encoding(Encoding::UTF_8)
       return fallback if s.include?("://")
 
@@ -394,13 +385,9 @@ module SpinProfiler
       end
     end
 
-    def self.from_file(path, **options)
-      File.open(path, "r:UTF-8") { |io| from_io(io, **options) }
-    end
+    def self.from_file(path, **options) = File.open(path, "r:UTF-8") { |io| from_io(io, **options) }
 
-    def self.from_jsonl(text, **options)
-      from_io(StringIO.new(text), **options)
-    end
+    def self.from_jsonl(text, **options) = from_io(StringIO.new(text), **options)
 
     def self.from_io(io,
                      environment: DEFAULT_ENVIRONMENT,
@@ -416,17 +403,17 @@ module SpinProfiler
                      max_requests: DEFAULT_MAX_REQUESTS,
                      max_spans_per_request: DEFAULT_MAX_SPANS_PER_REQUEST)
       exporter = Exporter.new(
-        environment: environment,
-        release: release,
-        dsn: dsn,
-        origin_time: origin_time,
-        clock: clock,
-        id_generator: id_generator,
-        request_id_policy: request_id_policy,
-        request_id_resolver: request_id_resolver,
-        max_export_bytes: max_export_bytes,
-        max_requests: max_requests,
-        max_spans_per_request: max_spans_per_request
+        environment:,
+        release:,
+        dsn:,
+        origin_time:,
+        clock:,
+        id_generator:,
+        request_id_policy:,
+        request_id_resolver:,
+        max_export_bytes:,
+        max_requests:,
+        max_spans_per_request:
       )
       bytes_read = 0
       io.each_line do |line|
@@ -456,9 +443,7 @@ module SpinProfiler
         unless REQUEST_ID_POLICIES.include?(policy)
           raise ArgumentError, "unsupported request_id_policy '#{request_id_policy}' (expected omit, allow, or trace_id)"
         end
-        if max_export_bytes && max_export_bytes <= 0
-          raise ArgumentError, "max_export_bytes must be positive"
-        end
+        raise ArgumentError, "max_export_bytes must be positive" if max_export_bytes && max_export_bytes <= 0
 
         @environment = TelemetryExport.sanitize_metadata(environment, max_chars: 64, fallback: DEFAULT_ENVIRONMENT)
         @release = TelemetryExport.sanitize_metadata(release, max_chars: 128, fallback: "")
@@ -489,9 +474,7 @@ module SpinProfiler
         @finished = false
       end
 
-      def count_dropped_input_event
-        @dropped_input_events += 1
-      end
+      def count_dropped_input_event = @dropped_input_events += 1
 
       def ingest_line(raw)
         stripped = raw.strip
@@ -585,9 +568,7 @@ module SpinProfiler
 
         @finished = true
         @lanes.each_value do |ln|
-          while !ln.stack.empty?
-            finish_top(ln, ln.last_t, 0, "incomplete")
-          end
+          finish_top(ln, ln.last_t, 0, "incomplete") until ln.stack.empty?
         end
 
         txs = ordered_txs
@@ -610,12 +591,12 @@ module SpinProfiler
 
         incomplete_count = txs.count(&:incomplete)
         @result = Result.new(
-          envelopes: envelopes,
+          envelopes:,
           bytes: total_bytes,
           event_count: @event_count,
           request_count: txs.length,
           exported_count: envelopes.length,
-          incomplete_count: incomplete_count,
+          incomplete_count:,
           skipped_standalone: @skipped_standalone,
           orphans: @orphans,
           corrupt_lines: @corrupt_lines,
@@ -623,17 +604,15 @@ module SpinProfiler
           dropped_input_events: @dropped_input_events,
           dropped_requests: @dropped_requests,
           dropped_spans: @dropped_spans,
-          dropped_envelopes: dropped_envelopes,
+          dropped_envelopes:,
           rejected_request_ids: @rejected_request_ids,
-          truncated: truncated
+          truncated:
         )
       end
 
       private
 
-      def read_clock
-        @clock.respond_to?(:call) ? @clock.call : @clock.now
-      end
+      def read_clock = @clock.respond_to?(:call) ? @clock.call : @clock.now
 
       def lane_for(run, pid, lane_id)
         key = [run, pid, lane_id]
@@ -652,7 +631,7 @@ module SpinProfiler
         raw = rec["request_id"]
         if (raw.nil? || raw.to_s.empty?) && @request_id_resolver
           raw = if @request_id_resolver.respond_to?(:call)
-                  @request_id_resolver.call(run: run, pid: pid, lane: lane_id, span: span)
+                  @request_id_resolver.call(run:, pid:, lane: lane_id, span:)
                 elsif @request_id_resolver.is_a?(Hash)
                   @request_id_resolver[[run, pid, lane_id, span]] || @request_id_resolver[span]
                 end
@@ -725,7 +704,7 @@ module SpinProfiler
         )
       end
 
-      def nearest_recorded_parent(ln, cur_tx)
+      def nearest_recorded_parent(ln, _cur_tx)
         i = ln.stack.length - 1
         while i >= 0
           f = ln.stack[i]
@@ -739,13 +718,9 @@ module SpinProfiler
       def close_frame(ln, kind, raw_span, t, status, outcome, rows = -1, finish_req_id = "")
         i = ln.stack.length - 1
         if raw_span > 0
-          while i >= 0 && !(ln.stack[i].kind == kind && ln.stack[i].raw_span == raw_span)
-            i -= 1
-          end
+          i -= 1 while i >= 0 && !(ln.stack[i].kind == kind && ln.stack[i].raw_span == raw_span)
         else
-          while i >= 0 && ln.stack[i].kind != kind
-            i -= 1
-          end
+          i -= 1 while i >= 0 && ln.stack[i].kind != kind
         end
 
         if i < 0
@@ -943,7 +918,7 @@ module SpinProfiler
       end
 
       def format_transaction_json(tx, event_id, tx_name)
-        source = (tx.route == "(unmatched)" || tx.route == "(other)" || tx.route == "(redacted)") ? "url" : "route"
+        source = tx.route == "(unmatched)" || tx.route == "(other)" || tx.route == "(redacted)" ? "url" : "route"
         status_str = tx_status_for(tx)
 
         tx_data = []

@@ -5,9 +5,7 @@ require "spin_profiler"
 require_relative "hosts"
 
 class NativeClock < SpinProfiler::Clock
-  def initialize
-    @t = 100
-  end
+  def initialize = @t = 100
 
   def now_us
     @t += 10
@@ -26,20 +24,20 @@ sink = SpinProfiler::Collector.new(
   max_spans_per_request: 16,
   report_io: $stdout
 )
-SpinProfiler.attach(sink, road: road, db: db)
+SpinProfiler.attach(sink, road:, db:)
 
 # Request with phases, queries, nested request, and standalone query.
 road.request("GET", "/workshops/:id", 200) do
-  road.phase("filters") { }
+  road.phase("filters") {}
   road.phase("handler") do
-    db.query(1, "select", "miss", 1, "app/routes.rb:12") { }
+    db.query(1, "select", "miss", 1, "app/routes.rb:12") {}
     road.request("GET", "/internal/badge", 200) do
-      db.query(2, "select", "hit", 1, "app/badge.rb:4") { }
+      db.query(2, "select", "hit", 1, "app/badge.rb:4") {}
     end
   end
 end
 
-db.query(3, "select", "hit", 5, "app/jobs.rb:8") { }
+db.query(3, "select", "hit", 5, "app/jobs.rb:8") {}
 
-SpinProfiler.detach(sink, road: road, db: db)
+SpinProfiler.detach(sink, road:, db:)
 puts sink.to_report_json

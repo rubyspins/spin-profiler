@@ -36,9 +36,10 @@ class BuildProfileTest < Minitest::Test
         #{'echo "spinel-timing: phase=cc_total ms=12.5" >&2' if timing}
       SH
       File.chmod(0o700, compiler)
-      out, err = StringIO.new, StringIO.new
+      out = StringIO.new
+      err = StringIO.new
       code = SpinProfiler::CLI.run(["build", "--spinel", compiler, "-I", "some lib", *args, __FILE__],
-                                   stdout: out, stderr: err)
+        stdout: out, stderr: err)
       [code, out.string, err.string]
     end
   end
@@ -47,16 +48,16 @@ class BuildProfileTest < Minitest::Test
     status, out, err = profile("--format", "json", "--max-cc-ms", "12.5", "--max-binary-bytes", "3")
     assert_equal 0, status, err
     bytes = "static int sp___bam_x(void);\nstatic int sp___bam_x(void) {\n}\nstatic int _bmt_2(void) {\n}\n".bytesize
-    assert_equal({"c_bytes" => bytes, "binary_bytes" => 3, "builtin_wrappers" => 1, "method_thunks" => 1,
-                  "codegen_program_ms" => 1.4, "cc_total_ms" => 12.5, "exceeded" => []}, JSON.parse(out))
+    assert_equal({ "c_bytes" => bytes, "binary_bytes" => 3, "builtin_wrappers" => 1, "method_thunks" => 1,
+                  "codegen_program_ms" => 1.4, "cc_total_ms" => 12.5, "exceeded" => [] }, JSON.parse(out))
   end
 
   def test_analysis_times_and_rounds
     status, out, err = profile("--format", "json", "--max-analysis-ms", "30", analysis: true)
     assert_equal 0, status, err
-    assert_equal({"analysis_ms" => 30.0, "analysis_fixpoint_ms" => 20.5, "analysis_fixpoint_rounds" => 3,
-                  "analysis_renarrow_ms" => 4.0, "analysis_renarrow_rounds" => 2},
-                 JSON.parse(out).select { |key, _| key.start_with?("analysis") })
+    assert_equal({ "analysis_ms" => 30.0, "analysis_fixpoint_ms" => 20.5, "analysis_fixpoint_rounds" => 3,
+                  "analysis_renarrow_ms" => 4.0, "analysis_renarrow_rounds" => 2 },
+      JSON.parse(out).select { |key, _| key.start_with?("analysis") })
     assert_equal 1, profile("--max-analysis-ms", "29", analysis: true).first
   end
 

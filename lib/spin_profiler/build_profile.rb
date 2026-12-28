@@ -28,7 +28,10 @@ module SpinProfiler
         o.on("--max-binary-bytes N", Integer) { |v| limits[:binary_bytes] = v }
         o.on("--max-cc-ms N", Float) { |v| limits[:cc_total_ms] = v }
         o.on("--max-analysis-ms N", Float) { |v| limits[:analysis_ms] = v }
-        o.on("-h", "--help") { out.puts o; return 0 }
+        o.on("-h", "--help") do
+          out.puts o
+          return 0
+        end
       end
       parser.parse!(argv)
       raise ArgumentError, parser.banner unless argv.size == 1 && File.file?(argv.first)
@@ -36,11 +39,12 @@ module SpinProfiler
 
       stats = measure(compiler, flags, File.expand_path(argv.first))
       raise ArgumentError, "this Spinel does not time its analysis" if limits.key?(:analysis_ms) && !stats.key?(:analysis_ms)
+
       stats[:exceeded] = limits.keys.select { |key| stats.fetch(key) > limits[key] }
       if format == "json"
         out.puts JSON.generate(stats)
       else
-        stats.each { |k, v| out.puts "#{k}=#{Array(v).join(',')}" }
+        stats.each { |k, v| out.puts "#{k}=#{Array(v).join(",")}" }
       end
       stats[:exceeded].empty? ? 0 : 1
     rescue OptionParser::ParseError, ArgumentError, SystemCallError, IOError => e
@@ -55,22 +59,25 @@ module SpinProfiler
         c = File.join(dir, "capture.c")
         # A nonzero hook status tells Spinel to continue compiling.
         File.write(hook, "cp \"$2\" \"$SPIN_PROFILE_C\"\nexit 1\n")
-        env = {"SPINEL_SKIP_BUILD_IF" => hook, "SPIN_PROFILE_C" => c}
+        env = { "SPINEL_SKIP_BUILD_IF" => hook, "SPIN_PROFILE_C" => c }
         _, log, status = Open3.capture3(env, compiler, *flags, source, "-o", binary)
         raise IOError, "compile failed\n#{log.lines.last(5).join}" unless status.success?
         raise IOError, "missing generated C or binary" unless File.file?(c) && File.file?(binary)
 
-        stats = {binary_bytes: File.size(binary), c_bytes: 0, builtin_wrappers: 0, method_thunks: 0}
+        stats = { binary_bytes: File.size(binary), c_bytes: 0, builtin_wrappers: 0, method_thunks: 0 }
         File.foreach(c, mode: "rb") do |line|
           next if line.start_with?("#line")
+
           stats[:c_bytes] += line.bytesize
           next unless line.start_with?("static ") && line.rstrip.end_with?(") {")
+
           stats[:builtin_wrappers] += 1 if line.match?(/\bsp___bam_\w+\(/)
           stats[:method_thunks] += 1 if line.match?(/\b_bmt_\w+\(/)
         end
         %w[codegen_program cc_total].each do |phase|
           ms = log[/^spinel-timing: phase=#{phase} ms=(\d+(?:\.\d+)?)\b/, 1]
           raise IOError, "missing #{phase} timing" unless ms
+
           stats[:"#{phase}_ms"] = Float(ms)
         end
         stats.merge(analysis_times(log))

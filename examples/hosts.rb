@@ -14,16 +14,16 @@ class MiniRoad
   # Boot-time registration; nil detaches. Spans already open finish on the sink that saw them start.
   def observer=(sink)
     @observer = sink
-    unless sink.nil?
-      begin
-        sink.hello("road", "request,phase")
-      rescue StandardError
-        @observer_errors += 1
-      end
+    return if sink.nil?
+
+    begin
+      sink.hello("road", "request,phase")
+    rescue StandardError
+      @observer_errors += 1
     end
   end
 
-  def observer = @observer
+  attr_reader :observer
 
   # method and route template are known after routing; "(unmatched)" when nothing matched.
   def request(method, route, status)
@@ -68,6 +68,7 @@ class MiniRoad
 
   def finish(sink, status, outcome)
     return if sink.nil?
+
     begin
       sink.request_finish(status, outcome)
     rescue StandardError
@@ -87,16 +88,16 @@ class MiniDb
 
   def observer=(sink)
     @observer = sink
-    unless sink.nil?
-      begin
-        sink.hello("spinoff", "query,transaction,rows")
-      rescue StandardError
-        @observer_errors += 1
-      end
+    return if sink.nil?
+
+    begin
+      sink.hello("spinoff", "query,transaction,rows")
+    rescue StandardError
+      @observer_errors += 1
     end
   end
 
-  def observer = @observer
+  attr_reader :observer
 
   # statement is a process-local id per cached SQL text; rows is -1 when unknown.
   def query(statement, operation, cache, rows, source = "")

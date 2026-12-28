@@ -19,9 +19,7 @@ module SpinProfiler
         help                       Show this help.
     TEXT
 
-    def self.run(argv, stdout: $stdout, stderr: $stderr, stdin: $stdin)
-      new(stdout: stdout, stderr: stderr, stdin: stdin).run(argv.dup)
-    end
+    def self.run(argv, stdout: $stdout, stderr: $stderr, stdin: $stdin) = new(stdout:, stderr:, stdin:).run(argv.dup)
 
     def initialize(stdout: $stdout, stderr: $stderr, stdin: $stdin)
       @stdout = stdout
@@ -100,13 +98,13 @@ module SpinProfiler
                    @stderr.puts "spin-profiler: pass a capture file path or pipe JSONL on stdin"
                    return 2
                  end
-                 Report.from_io(@stdin, max_bytes: max_bytes)
+                 Report.from_io(@stdin, max_bytes:)
                else
-                 Report.from_file(path, max_bytes: max_bytes)
+                 Report.from_file(path, max_bytes:)
                end
 
       if format == "json"
-        @stdout.puts report.to_json(pretty: pretty)
+        @stdout.puts report.to_json(pretty:)
       else
         @stdout.print report.to_text
       end
@@ -189,17 +187,17 @@ module SpinProfiler
                    @stderr.puts "spin-profiler: pass a capture file path or pipe JSONL on stdin"
                    return 2
                  end
-                 Report.from_io(@stdin, max_bytes: max_bytes)
+                 Report.from_io(@stdin, max_bytes:)
                else
-                 Report.from_file(path, max_bytes: max_bytes)
+                 Report.from_file(path, max_bytes:)
                end
 
       diag = report.diagnostics(
         n_plus_one_threshold: n_plus_one,
         repeated_write_threshold: repeated_write,
-        slow_query_us: slow_query_us,
-        min_samples: min_samples,
-        suppress: suppress
+        slow_query_us:,
+        min_samples:,
+        suppress:
       )
 
       failures = []
@@ -208,17 +206,17 @@ module SpinProfiler
       if max_queries
         report.requests.each do |req|
           actual = req.query_samples.count { |q| !q.tx_control? }
-          if actual > max_queries
-            failures << {
-              "kind" => "query_budget",
-              "route" => req.route,
-              "method" => req.method,
-              "request_span" => req.span,
-              "actual" => actual,
-              "max" => max_queries,
-              "advice" => "Reduce query count to at most #{max_queries} for #{req.method} #{req.route}."
-            }
-          end
+          next unless actual > max_queries
+
+          failures << {
+            "kind" => "query_budget",
+            "route" => req.route,
+            "method" => req.method,
+            "request_span" => req.span,
+            "actual" => actual,
+            "max" => max_queries,
+            "advice" => "Reduce query count to at most #{max_queries} for #{req.method} #{req.route}."
+          }
         end
       end
 
@@ -388,14 +386,14 @@ module SpinProfiler
       end
 
       opts = {
-        environment: environment,
-        release: release,
-        dsn: dsn,
-        request_id_policy: request_id_policy,
-        max_bytes: max_bytes,
-        max_export_bytes: max_export_bytes,
-        max_requests: max_requests,
-        max_spans_per_request: max_spans_per_request
+        environment:,
+        release:,
+        dsn:,
+        request_id_policy:,
+        max_bytes:,
+        max_export_bytes:,
+        max_requests:,
+        max_spans_per_request:
       }
 
       path = argv[0]
@@ -423,7 +421,7 @@ module SpinProfiler
       end
 
       truncated = result.truncated? || result.incomplete_count > 0
-      (truncated && !allow_incomplete) ? 3 : 0
+      truncated && !allow_incomplete ? 3 : 0
     rescue ArgumentError => e
       @stderr.puts "spin-profiler: #{e.message}"
       2

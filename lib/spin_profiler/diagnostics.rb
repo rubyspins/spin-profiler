@@ -3,9 +3,9 @@
 module SpinProfiler
   CHECK_VERSION = 1
 
-  TX_CONTROL_OPS = ["begin", "commit", "rollback", "savepoint"]
+  TX_CONTROL_OPS = %w[begin commit rollback savepoint]
   READ_OPS = ["select"]
-  WRITE_OPS = ["insert", "update", "delete"]
+  WRITE_OPS = %w[insert update delete]
 
   DEFAULT_N_PLUS_ONE_THRESHOLD = 3
   DEFAULT_REPEATED_WRITE_THRESHOLD = 3
@@ -27,27 +27,19 @@ module SpinProfiler
       @rows = rows
     end
 
-    def tx_control?
-      TX_CONTROL_OPS.include?(@operation)
-    end
+    def tx_control? = TX_CONTROL_OPS.include?(@operation)
 
-    def read?
-      READ_OPS.include?(@operation)
-    end
+    def read? = READ_OPS.include?(@operation)
 
-    def write?
-      WRITE_OPS.include?(@operation)
-    end
+    def write? = WRITE_OPS.include?(@operation)
 
-    def failed?
-      @outcome != "ok"
-    end
+    def failed? = @outcome != "ok"
   end
 
   # One per-request diagnostic finding (never contains SQL text or bind values).
   class Diagnostic
     attr_reader :kind, :route, :method, :request_span, :statement, :operation, :source,
-                :count, :failed_count, :total_us, :max_us, :threshold, :advice
+      :count, :failed_count, :total_us, :max_us, :threshold, :advice
 
     def initialize(kind, route, method, request_span, statement, operation, source,
                    count, failed_count, total_us, max_us, threshold, advice)
@@ -66,9 +58,7 @@ module SpinProfiler
       @advice = advice
     end
 
-    def advisory?
-      @kind == "slow_query" || @kind == "repeated_write"
-    end
+    def advisory? = @kind == "slow_query" || @kind == "repeated_write"
 
     def to_line
       stmt_label = @statement > 0 ? "##{@statement}" : "unknown"
@@ -98,7 +88,7 @@ module SpinProfiler
       }
     end
 
-    def to_json
+    def to_json(*_args)
       stmt_json = @statement > 0 ? @statement.to_s : "null"
       s = "{\"kind\":\"#{@kind}\",\"route\":\"#{@route}\",\"method\":\"#{@method}\""
       s += ",\"request_span\":#{@request_span},\"statement\":#{stmt_json},\"operation\":\"#{@operation}\""
@@ -113,7 +103,7 @@ module SpinProfiler
   class QueryGroup
     attr_reader :statement, :source, :operation
     attr_accessor :count, :failed_count, :total_us, :max_us,
-                  :slow_count, :slow_failed_count, :slow_total_us, :slow_max_us
+      :slow_count, :slow_failed_count, :slow_total_us, :slow_max_us
 
     def initialize(statement, source, operation)
       @statement = statement
@@ -133,7 +123,7 @@ module SpinProfiler
   # Result of analyzing a list of RequestReports.
   class DiagnosticsResult
     attr_reader :diagnostics, :dropped_groups, :dropped_warnings, :suppressed_count,
-                :transaction_control_count, :analyzed_requests
+      :transaction_control_count, :analyzed_requests
 
     def initialize(diagnostics, dropped_groups, dropped_warnings, suppressed_count,
                    transaction_control_count, analyzed_requests)
@@ -210,13 +200,13 @@ module SpinProfiler
                      max_groups: DEFAULT_MAX_DIAGNOSTIC_GROUPS,
                      max_warnings: DEFAULT_MAX_DIAGNOSTIC_WARNINGS)
       new(
-        n_plus_one_threshold: n_plus_one_threshold,
-        repeated_write_threshold: repeated_write_threshold,
-        slow_query_us: slow_query_us,
-        min_samples: min_samples,
-        suppress: suppress,
-        max_groups: max_groups,
-        max_warnings: max_warnings
+        n_plus_one_threshold:,
+        repeated_write_threshold:,
+        slow_query_us:,
+        min_samples:,
+        suppress:,
+        max_groups:,
+        max_warnings:
       ).analyze(requests)
     end
 
@@ -441,12 +431,12 @@ module SpinProfiler
 
     def suppressed?(diag)
       return false if @suppress.empty?
+
       i = 0
       while i < @suppress.length
         rule = @suppress[i]
-        if rule.is_a?(String)
-          return true if match_string_rule?(rule, diag)
-        end
+        return true if rule.is_a?(String) && match_string_rule?(rule, diag)
+
         i += 1
       end
       false

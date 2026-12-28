@@ -32,12 +32,10 @@ module SpinProfiler
       @incomplete = false
     end
 
-    def start_dropped_events = @start_dropped_events
-    def start_dropped_spans = @start_dropped_spans
+    attr_reader :start_dropped_events
+    attr_reader :start_dropped_spans
 
-    def record_event
-      @events_seen += 1
-    end
+    def record_event = @events_seen += 1
 
     def record_query(sample, in_request)
       @queries << sample
@@ -93,14 +91,14 @@ module SpinProfiler
         }
       )
     end
-    if sink.detached? || (!sink.attached? && scope.events_seen == 0) || (!allow_empty && scope.events_seen == 0)
-      reason = sink.detached? ? "sink_detached" : "no_events_observed"
-      raise CaptureError.new(
-        "spin-profiler capture missing: #{reason}",
-        status: "missing",
-        result: { "status" => "missing", "reason" => reason, "events_seen" => scope.events_seen }
-      )
-    end
+    return unless sink.detached? || (!sink.attached? && scope.events_seen == 0) || (!allow_empty && scope.events_seen == 0)
+
+    reason = sink.detached? ? "sink_detached" : "no_events_observed"
+    raise CaptureError.new(
+      "spin-profiler capture missing: #{reason}",
+      status: "missing",
+      result: { "status" => "missing", "reason" => reason, "events_seen" => scope.events_seen }
+    )
   end
 
   # Asserts that at most `max` non-transaction-control SQL queries run in the block.
@@ -168,10 +166,10 @@ module SpinProfiler
     diag = Diagnostics.analyze(
       targets,
       n_plus_one_threshold: threshold,
-      repeated_write_threshold: repeated_write_threshold,
+      repeated_write_threshold:,
       slow_query_us: 0,
       min_samples: 1,
-      suppress: suppress
+      suppress:
     )
     if diag.dropped_groups > 0 || diag.dropped_warnings > 0
       raise CaptureError.new(
@@ -210,7 +208,7 @@ module SpinProfiler
   module Assertions
     def assert_queries(max:, sink: nil, allow_empty: true, &block)
       target = sink.nil? ? default_profiler_sink : sink
-      SpinProfiler.assert_queries(target, max: max, allow_empty: allow_empty, &block)
+      SpinProfiler.assert_queries(target, max:, allow_empty:, &block)
     end
 
     def assert_no_n_plus_one(threshold: DEFAULT_N_PLUS_ONE_THRESHOLD, repeated_write_threshold: 0,
@@ -218,18 +216,16 @@ module SpinProfiler
       target = sink.nil? ? default_profiler_sink : sink
       SpinProfiler.assert_no_n_plus_one(
         target,
-        threshold: threshold,
-        repeated_write_threshold: repeated_write_threshold,
-        suppress: suppress,
-        allow_empty: allow_empty,
+        threshold:,
+        repeated_write_threshold:,
+        suppress:,
+        allow_empty:,
         &block
       )
     end
 
     private
 
-    def default_profiler_sink
-      defined?(profiler_sink) ? profiler_sink : nil
-    end
+    def default_profiler_sink = defined?(profiler_sink) ? profiler_sink : nil
   end
 end

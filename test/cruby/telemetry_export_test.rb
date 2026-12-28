@@ -16,9 +16,7 @@ class TelemetryExportTest < Minitest::Test
   ORIGIN = Time.utc(2026, 11, 11, 12, 0, 0)
   SENT_AT = Time.utc(2026, 11, 11, 12, 0, 2)
 
-  def fixed_clock(time = SENT_AT)
-    -> { time }
-  end
+  def fixed_clock(time = SENT_AT) = -> { time }
 
   def fixed_ids
     SpinProfiler::TelemetryExport::SequenceIdGenerator.new(
@@ -389,7 +387,7 @@ class TelemetryExportTest < Minitest::Test
       stderr = StringIO.new
       code = SpinProfiler::CLI.run(
         ["export", "--output", out_path, "--summary-json", "--environment", "test", "--release", "r1-日本", DESK_FIXTURE],
-        stdout: stdout, stderr: stderr, stdin: StringIO.new
+        stdout:, stderr:, stdin: StringIO.new
       )
       assert_equal 0, code, stderr.string
       assert_equal 0o600, File.stat(out_path).mode & 0o777

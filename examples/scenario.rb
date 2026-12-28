@@ -3,9 +3,7 @@ require_relative "hosts"
 
 # Fixed clock: every reading advances 10 microseconds.
 class StepClock < SpinProfiler::Clock
-  def initialize
-    @t = 1000
-  end
+  def initialize = @t = 1000
 
   def now_us
     @t += 10
@@ -15,9 +13,7 @@ end
 
 # Raises from a callback.
 class BoomSink < SpinProfiler::Sink
-  def query_start(statement, operation, cache, source)
-    raise "boom: SELECT secret FROM users"
-  end
+  def query_start(_statement, _operation, _cache, _source) = raise "boom: SELECT secret FROM users"
 end
 
 # Queries the instrumented database from inside its own callback.
@@ -28,13 +24,11 @@ class ChattySink < SpinProfiler::Sink
   end
 
   def on_event(event)
-    @db.query(99, "select", "miss", 1) { } if event.kind == "request.finish"
+    @db.query(99, "select", "miss", 1) {} if event.kind == "request.finish"
   end
 end
 
-def new_sink(run = "r1", capacity = 100)
-  SpinProfiler::Sink.new(StepClock.new, run, 0, capacity)
-end
+def new_sink(run = "r1", capacity = 100) = SpinProfiler::Sink.new(StepClock.new, run, 0, capacity)
 
 def section(title, sink)
   puts "# #{title}"
@@ -50,12 +44,12 @@ def run_scenarios
   road.observer = sink
   db.observer = sink
   road.request("GET", "/workshops/:id", 200) do
-    road.phase("filters") { }
+    road.phase("filters") {}
     road.phase("handler") do
-      db.query(1, "select", "miss", 1, "app/routes.rb:12") { }
-      db.query(1, "select", "hit", 1, "app/routes.rb:12") { }
+      db.query(1, "select", "miss", 1, "app/routes.rb:12") {}
+      db.query(1, "select", "hit", 1, "app/routes.rb:12") {}
       db.transaction("app/routes.rb:20") do
-        db.query(2, "update", "miss", 1) { }
+        db.query(2, "update", "miss", 1) {}
         begin
           db.transaction do
             db.query(3, "insert", "miss", -1) { raise "constraint failed for 'alice@example.com'" }
@@ -71,9 +65,9 @@ def run_scenarios
   sink = new_sink("r2")
   road.observer = sink
   db.observer = sink
-  road.request("BREW", "(unmatched)", 404) { }
-  db.transaction { db.query(4, "select", "unknown", -1, "/Users/me/app/x.rb:1") { } }
-  db.query(5, "vacuum", "hit", 0) { }
+  road.request("BREW", "(unmatched)", 404) {}
+  db.transaction { db.query(4, "select", "unknown", -1, "/Users/me/app/x.rb:1") {} }
+  db.query(5, "vacuum", "hit", 0) {}
   section("standalone", sink)
 
   # 3. Observer errors never reach the application.
@@ -82,7 +76,7 @@ def run_scenarios
   boom = BoomSink.new(StepClock.new, "boom", 0, 100)
   road.observer = boom
   db.observer = boom
-  road.request("GET", "/x", 200) { db.query(1, "select", "miss", 1) { } }
+  road.request("GET", "/x", 200) { db.query(1, "select", "miss", 1) {} }
   section("callback error", boom)
   puts "# host_errors=#{road.observer_errors + db.observer_errors}"
 
@@ -92,7 +86,7 @@ def run_scenarios
   b = new_sink("b")
   road.observer = a
   road.request("GET", "/swap", 200) { road.observer = b }
-  road.request("GET", "/after", 200) { }
+  road.request("GET", "/after", 200) {}
   section("replace a", a)
   section("replace b", b)
 
@@ -124,7 +118,7 @@ def run_scenarios
   f = ChattySink.new(StepClock.new, db)
   road.observer = f
   db.observer = f
-  road.request("GET", "/chatty", 200) { }
+  road.request("GET", "/chatty", 200) {}
   section("recursion", f)
 
   # 8. Allowlist: values outside it never reach the record.

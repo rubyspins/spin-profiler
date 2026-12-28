@@ -13,3 +13,8 @@ group :development, :test do
   gem "spin-road", ">= 0.8.2"
   gem "sqlite3"
 end
+
+# bin/lint
+group :lint do
+  gem "spin-lint", "~> 0.1", require: false
+end

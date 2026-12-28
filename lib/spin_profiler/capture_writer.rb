@@ -23,6 +23,7 @@ module SpinProfiler
 
     def write_line(line)
       return false if @disabled
+
       bytes = line.bytesize
       if bytes > @max_bytes
         @dropped += 1
@@ -30,6 +31,7 @@ module SpinProfiler
       end
       open_file if @io.nil?
       return false if @disabled
+
       if @written + bytes > @max_bytes
         rotate
         return false if @disabled
@@ -44,6 +46,7 @@ module SpinProfiler
 
     def close
       return nil if @io.nil?
+
       begin
         @io.close
       rescue StandardError
@@ -68,13 +71,11 @@ module SpinProfiler
 
     def open_file
       dir = File.dirname(@path)
-      if dir && !dir.empty? && dir != "." && !Dir.exist?(dir)
-        Dir.mkdir(dir, 0700)
-      end
+      Dir.mkdir(dir, 0o700) if dir && !dir.empty? && dir != "." && !Dir.exist?(dir)
       flags = File::CREAT | File::WRONLY | File::APPEND
-      io = File.open(@path, flags, 0600)
+      io = File.open(@path, flags, 0o600)
       io.sync = true
-      File.chmod(0600, @path)
+      File.chmod(0o600, @path)
       @written = File.exist?(@path) ? File.size(@path) : 0
       @io = io
     rescue StandardError
@@ -85,9 +86,9 @@ module SpinProfiler
       close
       if @max_files <= 1
         flags = File::CREAT | File::WRONLY | File::TRUNC
-        io = File.open(@path, flags, 0600)
+        io = File.open(@path, flags, 0o600)
         io.sync = true
-        File.chmod(0600, @path)
+        File.chmod(0o600, @path)
         @io = io
         @written = 0
         @rotations += 1
@@ -106,9 +107,9 @@ module SpinProfiler
       File.rename(@path, "#{@path}.1") if File.exist?(@path)
 
       flags = File::CREAT | File::WRONLY | File::TRUNC
-      io = File.open(@path, flags, 0600)
+      io = File.open(@path, flags, 0o600)
       io.sync = true
-      File.chmod(0600, @path)
+      File.chmod(0o600, @path)
       @io = io
       @written = 0
       @rotations += 1

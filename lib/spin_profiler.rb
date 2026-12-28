@@ -35,17 +35,19 @@ module SpinProfiler
       SOURCE_STACK.empty? ? "" : SOURCE_STACK.last
     else
       stack = Thread.current[:__spin_profiler_sources]
-      (stack.nil? || stack.empty?) ? "" : stack.last
+      stack.nil? || stack.empty? ? "" : stack.last
     end
   end
 
   # Opt-in CRuby application frame attribution (never returns absolute paths or arguments).
   def self.capture_app_source(app_root)
     return "" if RUBY_ENGINE == "spinel"
+
     root = app_root.nil? || app_root.empty? ? Dir.pwd : app_root
     prefix = root.end_with?("/") ? root : root + "/"
     locs = caller_locations(2, 40)
     return "" if locs.nil?
+
     i = 0
     while i < locs.length
       loc = locs[i]
@@ -68,10 +70,10 @@ module SpinProfiler
   SCHEMA = 1
   REPORT_VERSION = 1
 
-  METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
-  OPERATIONS = ["select", "insert", "update", "delete", "begin", "commit", "rollback", "savepoint", "ddl", "pragma"]
-  CACHES = ["hit", "miss", "temporary"]
-  OUTCOMES = ["ok", "error", "rollback", "halted"]
+  METHODS = %w[GET HEAD POST PUT PATCH DELETE OPTIONS]
+  OPERATIONS = %w[select insert update delete begin commit rollback savepoint ddl pragma]
+  CACHES = %w[hit miss temporary]
+  OUTCOMES = %w[ok error rollback halted]
 
   DEFAULT_CAPACITY = 10_000
   DEFAULT_MAX_REQUESTS = 200
@@ -86,9 +88,7 @@ module SpinProfiler
 
   # Microsecond monotonic clock. Tests subclass it.
   class Clock
-    def now_us
-      (Process.clock_gettime(Process::CLOCK_MONOTONIC) * 1_000_000).to_i
-    end
+    def now_us = (Process.clock_gettime(Process::CLOCK_MONOTONIC) * 1_000_000).to_i
   end
 
   # Inclusive [start_t, end_t] microsecond interval.
@@ -105,6 +105,7 @@ module SpinProfiler
   module IntervalUnion
     def self.length(intervals, min_t, max_t)
       return 0 if intervals.nil? || intervals.empty? || max_t <= min_t
+
       clamped = []
       i = 0
       while i < intervals.length
@@ -116,6 +117,7 @@ module SpinProfiler
       end
       return 0 if clamped.empty?
       return clamped[0].end_t - clamped[0].start_t if clamped.length == 1
+
       clamped.sort! { |a, b| a.start_t == b.start_t ? a.end_t <=> b.end_t : a.start_t <=> b.start_t }
       total = 0
       cur_s = clamped[0].start_t
@@ -140,11 +142,13 @@ module SpinProfiler
   module Sanitize
     def self.clean(text, max_len = 128)
       return "" if text.nil?
+
       s = text.is_a?(String) ? text : ""
       out = ""
       s.each_char do |ch|
         b = ch.ord
         break if out.length >= max_len
+
         out += ch if b >= 32 && b < 127 && ch != "\"" && ch != "\\"
       end
       out
@@ -152,25 +156,26 @@ module SpinProfiler
 
     def self.ident(text, max_len = 64, fallback = "other")
       return fallback if text.nil? || !text.is_a?(String) || text.empty?
+
       out = ""
       text.each_char do |ch|
         b = ch.ord
         ok = (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) ||
              ch == "_" || ch == "-" || ch == "." || ch == ":"
         return fallback unless ok
+
         out += ch
         return fallback if out.length > max_len
       end
       out.empty? ? fallback : out
     end
 
-    def self.run_id(text)
-      ident(text, 64, "run")
-    end
+    def self.run_id(text) = ident(text, 64, "run")
 
     def self.hello_name(host, capabilities)
       h = ident(host, 32, "unknown")
       return h if capabilities.nil? || !capabilities.is_a?(String) || capabilities.empty?
+
       caps = []
       capabilities.split(",").each do |part|
         cleaned = ident(part, 32, "")
@@ -179,49 +184,44 @@ module SpinProfiler
       clean(h + ":" + caps.join(","), 128)
     end
 
-    def self.method_ok(method)
-      method.is_a?(String) && METHODS.include?(method) ? method : "OTHER"
-    end
+    def self.method_ok(method) = method.is_a?(String) && METHODS.include?(method) ? method : "OTHER"
 
-    def self.operation_ok(operation)
-      operation.is_a?(String) && OPERATIONS.include?(operation) ? operation : "other"
-    end
+    def self.operation_ok(operation) = operation.is_a?(String) && OPERATIONS.include?(operation) ? operation : "other"
 
-    def self.cache_ok(cache)
-      cache.is_a?(String) && CACHES.include?(cache) ? cache : "unknown"
-    end
+    def self.cache_ok(cache) = cache.is_a?(String) && CACHES.include?(cache) ? cache : "unknown"
 
-    def self.outcome_ok(outcome)
-      outcome.is_a?(String) && OUTCOMES.include?(outcome) ? outcome : "unknown"
-    end
+    def self.outcome_ok(outcome) = outcome.is_a?(String) && OUTCOMES.include?(outcome) ? outcome : "unknown"
 
     # Route templates never carry query strings, fragments, whitespace, URLs with
     # schemes, credentials, emails, key=value pairs, or opaque secret tokens.
     def self.route_ok(text)
       return "(unmatched)" if text.nil? || !text.is_a?(String) || text.empty?
       return text if text == "(unmatched)" || text == "(other)" || text == "(redacted)"
+
       i = 0
       while i < text.length
         ch = text[i]
         b = ch.ord
         break if ch == "?" || ch == "#" || ch == ";" || b <= 32
+
         i += 1
       end
       trimmed = clean(text[0, i], 128)
       return "(unmatched)" if trimmed.empty?
       return "(redacted)" if trimmed.include?("://")
+
       parts = trimmed.split("/", -1)
       out = []
       j = 0
       while j < parts.length
         seg = parts[j]
-        if seg.empty?
-          out << ""
-        elsif sensitive_segment?(seg)
-          out << ":redacted"
-        else
-          out << seg
-        end
+        out << if seg.empty?
+                 ""
+               elsif sensitive_segment?(seg)
+                 ":redacted"
+               else
+                 seg
+               end
         j += 1
       end
       out.join("/")
@@ -231,9 +231,11 @@ module SpinProfiler
       return true if seg.include?("@") || seg.include?("=")
       # Allow route params like ":id", reject "user:pass"
       return true if seg.include?(":") && !seg.start_with?(":")
+
       k = 0
       while k < TOKEN_PREFIXES.length
         return true if seg.start_with?(TOKEN_PREFIXES[k])
+
         k += 1
       end
       # Long opaque token without param prefix (e.g. hex/base64 secret >= 32 chars)
@@ -255,30 +257,29 @@ module SpinProfiler
     # Project-relative "file:line" only: no absolute path, traversal, schemes, or query chars.
     def self.source_ok(text)
       return "" if text.nil? || !text.is_a?(String) || text.empty?
-      return "" if text.start_with?("/") || text.start_with?("~") ||
+      return "" if text.start_with?("/", "~") ||
                    text.include?("..") || text.include?(":\\") || text.include?("://")
+
       out = ""
       text.each_char do |ch|
         b = ch.ord
         ok = (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) ||
              ch == "_" || ch == "-" || ch == "." || ch == "/" || ch == ":"
         return "" unless ok
+
         out += ch
         break if out.length >= 128
       end
       out
     end
 
-    def self.int_or(val, fallback)
-      val.is_a?(Integer) ? val : fallback
-    end
+    def self.int_or(val, fallback) = val.is_a?(Integer) ? val : fallback
   end
 
   # One normalized record. "" and -1 mean absent or unknown.
   class Event
-    attr_reader :kind, :lane, :span, :parent, :t, :dur, :method, :route, :name, :status,
-                :operation, :statement, :rows, :cache, :depth, :source, :outcome
-    attr_writer :dur
+    attr_accessor :dur
+    attr_reader :kind, :lane, :span, :parent, :t, :method, :route, :name, :status, :operation, :statement, :rows, :cache, :depth, :source, :outcome
 
     def initialize(kind, lane, span, parent, t)
       @kind = kind
@@ -370,6 +371,7 @@ module SpinProfiler
       n = @buf.length
       return [] if n == 0
       return @buf.dup if @head == 0
+
       out = []
       i = @head
       while i < n
@@ -403,17 +405,15 @@ module SpinProfiler
       @exclusive_us = exclusive_us
     end
 
-    def to_json
-      "{\"name\":\"#{@name}\",\"count\":#{@count},\"inclusive_us\":#{@inclusive_us},\"exclusive_us\":#{@exclusive_us}}"
-    end
+    def to_json(*_args) = "{\"name\":\"#{@name}\",\"count\":#{@count},\"inclusive_us\":#{@inclusive_us},\"exclusive_us\":#{@exclusive_us}}"
   end
 
   # Completed (or incomplete) request summary.
   class RequestReport
     attr_reader :run, :pid, :lane, :span, :parent, :method, :route, :status, :outcome,
-                :incomplete, :elapsed_us, :phases, :query_count, :query_duration_us,
-                :query_inclusive_us, :slowest_query_id, :slowest_query_us,
-                :transaction_count, :dropped_spans, :query_samples
+      :incomplete, :elapsed_us, :phases, :query_count, :query_duration_us,
+      :query_inclusive_us, :slowest_query_id, :slowest_query_us,
+      :transaction_count, :dropped_spans, :query_samples
 
     def initialize(run, pid, lane, span, parent, method, route, status, outcome, incomplete,
                    elapsed_us, phases, query_count, query_duration_us, query_inclusive_us,
@@ -462,16 +462,16 @@ module SpinProfiler
       else
         line += " | queries: 0 (0us)"
       end
-      if @dropped_spans > 0 || dropped_events > 0
-        line += " | dropped: spans=#{@dropped_spans} events=#{dropped_events}"
-      else
-        line += " | dropped: 0"
-      end
+      line += if @dropped_spans > 0 || dropped_events > 0
+                " | dropped: spans=#{@dropped_spans} events=#{dropped_events}"
+              else
+                " | dropped: 0"
+              end
       line += " [incomplete]" if @incomplete
       line
     end
 
-    def to_json
+    def to_json(*_args)
       phases_json = @phases.map(&:to_json).join(",")
       slow_id = @slowest_query_id >= 0 ? @slowest_query_id.to_s : "null"
       slow_us = @slowest_query_us >= 0 ? @slowest_query_us.to_s : "null"
@@ -490,9 +490,9 @@ module SpinProfiler
   # Completed standalone root trace (query or transaction outside any request).
   class StandaloneReport
     attr_reader :run, :pid, :lane, :span, :kind, :operation, :statement, :source, :outcome,
-                :incomplete, :elapsed_us, :query_count, :query_duration_us,
-                :query_inclusive_us, :slowest_query_id, :slowest_query_us,
-                :transaction_count, :dropped_spans
+      :incomplete, :elapsed_us, :query_count, :query_duration_us,
+      :query_inclusive_us, :slowest_query_id, :slowest_query_us,
+      :transaction_count, :dropped_spans
 
     def initialize(run, pid, lane, span, kind, operation, statement, source, outcome, incomplete,
                    elapsed_us, query_count, query_duration_us, query_inclusive_us,
@@ -528,16 +528,16 @@ module SpinProfiler
       else
         line += " | queries: 0 (0us)"
       end
-      if @dropped_spans > 0 || dropped_events > 0
-        line += " | dropped: spans=#{@dropped_spans} events=#{dropped_events}"
-      else
-        line += " | dropped: 0"
-      end
+      line += if @dropped_spans > 0 || dropped_events > 0
+                " | dropped: spans=#{@dropped_spans} events=#{dropped_events}"
+              else
+                " | dropped: 0"
+              end
       line += " [incomplete]" if @incomplete
       line
     end
 
-    def to_json
+    def to_json(*_args)
       slow_id = @slowest_query_id >= 0 ? @slowest_query_id.to_s : "null"
       slow_us = @slowest_query_us >= 0 ? @slowest_query_us.to_s : "null"
       stmt_json = @statement >= 0 ? @statement.to_s : "null"
@@ -589,6 +589,7 @@ module SpinProfiler
       n = @buf.length
       return nil if n == 0
       return @buf[n - 1] if @head == 0
+
       idx = @head - 1
       idx = n - 1 if idx < 0
       @buf[idx]
@@ -598,6 +599,7 @@ module SpinProfiler
       n = @buf.length
       return [] if n == 0
       return @buf.dup if @head == 0
+
       out = []
       i = @head
       while i < n
@@ -655,6 +657,7 @@ module SpinProfiler
       n = @buf.length
       return [] if n == 0
       return @buf.dup if @head == 0
+
       out = []
       i = @head
       while i < n
@@ -690,8 +693,8 @@ module SpinProfiler
 
   class ActiveRequest
     attr_reader :span, :parent, :lane, :method, :route, :start_t, :phase_records,
-                :query_count, :query_inclusive_us, :slowest_query_id, :slowest_query_us,
-                :transaction_count, :query_samples
+      :query_count, :query_inclusive_us, :slowest_query_id, :slowest_query_us,
+      :transaction_count, :query_samples
     attr_accessor :spans_recorded, :dropped_spans, :incomplete
 
     def initialize(span, parent, lane, method, route, start_t)
@@ -716,9 +719,7 @@ module SpinProfiler
       @transaction_count = 0
     end
 
-    def add_phase(name, start_t, end_t, self_us)
-      @phase_records << PhaseRecord.new(name, start_t, end_t, self_us)
-    end
+    def add_phase(name, start_t, end_t, self_us) = @phase_records << PhaseRecord.new(name, start_t, end_t, self_us)
 
     def add_query(statement, start_t, end_t, operation = "other", source = "", outcome = "ok", rows = -1)
       dur = end_t > start_t ? end_t - start_t : 0
@@ -733,15 +734,13 @@ module SpinProfiler
       end
       @query_count += 1
       @query_inclusive_us += dur
-      if @slowest_query_us < 0 || dur > @slowest_query_us
-        @slowest_query_us = dur
-        @slowest_query_id = statement
-      end
+      return unless @slowest_query_us < 0 || dur > @slowest_query_us
+
+      @slowest_query_us = dur
+      @slowest_query_id = statement
     end
 
-    def add_transaction
-      @transaction_count += 1
-    end
+    def add_transaction = @transaction_count += 1
 
     def finalize(run, pid, status, outcome, end_t)
       elapsed = end_t > @start_t ? end_t - @start_t : 0
@@ -768,6 +767,7 @@ module SpinProfiler
 
     def build_phases(end_t)
       return [] if @phase_records.empty?
+
       order = []
       by_name = {}
       i = 0
@@ -842,15 +842,13 @@ module SpinProfiler
       end
       @query_count += 1
       @query_inclusive_us += dur
-      if @slowest_query_us < 0 || dur > @slowest_query_us
-        @slowest_query_us = dur
-        @slowest_query_id = statement
-      end
+      return unless @slowest_query_us < 0 || dur > @slowest_query_us
+
+      @slowest_query_us = dur
+      @slowest_query_id = statement
     end
 
-    def add_transaction
-      @transaction_count += 1
-    end
+    def add_transaction = @transaction_count += 1
 
     def finalize(run, pid, outcome, end_t)
       elapsed = end_t > @start_t ? end_t - @start_t : 0
@@ -874,7 +872,7 @@ module SpinProfiler
 
   class Open
     attr_reader :span, :kind, :t, :method, :route, :name, :operation, :statement, :cache,
-                :depth, :source, :dropped, :child_intervals
+      :depth, :source, :dropped, :child_intervals
 
     def initialize(span, kind, t, method, route, name, operation, statement, cache, depth, source, dropped = false)
       @span = span
@@ -894,6 +892,7 @@ module SpinProfiler
 
     def add_child_interval(start_t, end_t)
       return unless @kind == "phase"
+
       @child_intervals = [] if @child_intervals.nil?
       @child_intervals << Interval.new(start_t, end_t)
     end
@@ -918,9 +917,9 @@ module SpinProfiler
   # allowlisted scalars, never requests, statements, SQL or handles.
   class Sink
     attr_reader :run, :pid, :capacity, :orphans, :skipped, :internal_errors, :write_errors,
-                :dropped_spans, :dropped_routes, :dropped_statements, :export_dropped,
-                :max_requests, :max_spans_per_request, :max_routes, :max_statements,
-                :max_export_bytes, :capture_source
+      :dropped_spans, :dropped_routes, :dropped_statements, :export_dropped,
+      :max_requests, :max_spans_per_request, :max_routes, :max_statements,
+      :max_export_bytes, :capture_source
 
     def initialize(clock = Clock.new, run = "run", pid = 0, capacity = DEFAULT_CAPACITY,
                    max_requests: DEFAULT_MAX_REQUESTS,
@@ -967,10 +966,10 @@ module SpinProfiler
       @dropped_statements = 0
       @export_dropped = 0
       @fork_pid = Process.pid
-      if RUBY_ENGINE != "spinel"
-        @mutex = Mutex.new
-        @busy_key = :"__spin_profiler_busy_#{object_id}"
-      end
+      return unless RUBY_ENGINE != "spinel"
+
+      @mutex = Mutex.new
+      @busy_key = :"__spin_profiler_busy_#{object_id}"
     end
 
     def attached? = @attached
@@ -1027,13 +1026,13 @@ module SpinProfiler
                     max_warnings: DEFAULT_MAX_DIAGNOSTIC_WARNINGS)
       Diagnostics.analyze(
         requests,
-        n_plus_one_threshold: n_plus_one_threshold,
-        repeated_write_threshold: repeated_write_threshold,
-        slow_query_us: slow_query_us,
-        min_samples: min_samples,
-        suppress: suppress,
-        max_groups: max_groups,
-        max_warnings: max_warnings
+        n_plus_one_threshold:,
+        repeated_write_threshold:,
+        slow_query_us:,
+        min_samples:,
+        suppress:,
+        max_groups:,
+        max_warnings:
       )
     end
 
@@ -1083,20 +1082,17 @@ module SpinProfiler
       out
     end
 
-    def capture_writer = @capture_writer
+    attr_reader :capture_writer
 
     # Subclasses see each event once it is recorded. The hook may call an instrumented
     # host: those nested callbacks are skipped, not recorded.
-    def on_event(event)
-    end
+    def on_event(event); end
 
     # Subclasses see each completed request summary.
-    def on_request(report)
-    end
+    def on_request(report); end
 
     # Subclasses see each completed standalone trace summary.
-    def on_standalone(report)
-    end
+    def on_standalone(report); end
 
     # Call in a forked child: drops events, requests and open spans, keeps the configuration.
     def reset_after_fork(run = @run, pid = nil)
@@ -1152,9 +1148,7 @@ module SpinProfiler
       end
     end
 
-    def phase_finish(outcome)
-      guard { close_and_notify("phase", 0, -1, outcome) }
-    end
+    def phase_finish(outcome) = guard { close_and_notify("phase", 0, -1, outcome) }
 
     def query_start(statement, operation, cache, source)
       guard do
@@ -1191,9 +1185,7 @@ module SpinProfiler
       end
     end
 
-    def transaction_finish(outcome)
-      guard { close_and_notify("transaction", 0, -1, outcome) }
-    end
+    def transaction_finish(outcome) = guard { close_and_notify("transaction", 0, -1, outcome) }
 
     # Ends every open span as "incomplete" (detach, shutdown, abandoned request).
     def close_open
@@ -1224,8 +1216,10 @@ module SpinProfiler
       list = []
       sync { list = @event_ring.to_a }
       return "" if list.empty?
+
       limit = Sanitize.int_or(max_bytes, @max_export_bytes)
       return "" if limit <= 0
+
       lines = []
       i = 0
       while i < list.length
@@ -1238,18 +1232,15 @@ module SpinProfiler
       j = lines.length - 1
       while j >= 0
         sz = lines[j].bytesize
-        if total + sz <= limit
-          kept << lines[j]
-          total += sz
-        else
-          break
-        end
+        break unless total + sz <= limit
+
+        kept << lines[j]
+        total += sz
+
         j -= 1
       end
       dropped_here = lines.length - kept.length
-      if dropped_here > 0
-        sync { @export_dropped += dropped_here }
-      end
+      sync { @export_dropped += dropped_here } if dropped_here > 0
       kept.reverse!
       kept.join
     end
@@ -1319,6 +1310,7 @@ module SpinProfiler
       # Natively too: a forking server's workers share one capture, told apart by pid.
       cur = Process.pid
       return if cur == @fork_pid
+
       @fork_pid = cur
       @mutex = Mutex.new if RUBY_ENGINE != "spinel"
       reset_state!(@run, cur)
@@ -1388,6 +1380,7 @@ module SpinProfiler
       key = RUBY_ENGINE == "spinel" ? 0 : Fiber.current.object_id
       found = @lanes[key]
       return found if found
+
       prune_idle_lanes if @lanes.length >= DEFAULT_MAX_LANES
       @lane_ids += 1
       @lanes[key] = Lane.new(@lane_ids)
@@ -1405,17 +1398,18 @@ module SpinProfiler
     end
 
     def resolve_source(source)
-      if source.is_a?(String) && !source.empty?
-        return Sanitize.source_ok(source)
-      end
+      return Sanitize.source_ok(source) if source.is_a?(String) && !source.empty?
+
       explicit = SpinProfiler.current_source_label
       return explicit unless explicit.empty?
       return SpinProfiler.capture_app_source(@app_root) if @capture_source
+
       ""
     end
 
     def notify_scopes_event(ln)
       return if ln.scopes.empty?
+
       i = 0
       while i < ln.scopes.length
         ln.scopes[i].record_event
@@ -1425,6 +1419,7 @@ module SpinProfiler
 
     def notify_scopes_incomplete(ln)
       return if ln.scopes.empty?
+
       i = 0
       while i < ln.scopes.length
         ln.scopes[i].incomplete = true
@@ -1434,6 +1429,7 @@ module SpinProfiler
 
     def notify_scopes_query(ln, sample, in_request)
       return if ln.scopes.empty?
+
       i = 0
       while i < ln.scopes.length
         ln.scopes[i].record_query(sample, in_request)
@@ -1443,6 +1439,7 @@ module SpinProfiler
 
     def notify_scopes_request(ln, req)
       return if ln.scopes.empty?
+
       i = 0
       while i < ln.scopes.length
         ln.scopes[i].record_request(req)
@@ -1453,6 +1450,7 @@ module SpinProfiler
     def cap_route(route)
       return route if route == "(unmatched)" || route == "(other)" || route == "(redacted)"
       return route if @known_routes[route]
+
       if @known_routes.length >= @max_routes
         @dropped_routes += 1
         return "(other)"
@@ -1464,6 +1462,7 @@ module SpinProfiler
     def cap_statement(stmt)
       return -1 if stmt < 0
       return stmt if @known_statements[stmt]
+
       if @known_statements.length >= @max_statements
         @dropped_statements += 1
         return -1
@@ -1639,6 +1638,7 @@ module SpinProfiler
     def finish_top(ln, status, rows, outcome, events_out, reqs_out, standalones_out)
       o = ln.stack.pop
       return if o.dropped
+
       parent_frame = ln.stack.empty? ? nil : ln.stack.last
       parent = parent_frame.nil? ? 0 : parent_frame.span
       t = elapsed
@@ -1704,16 +1704,14 @@ module SpinProfiler
 
     def store_event(e)
       @event_ring.push(e)
-      if @capture_writer
-        was_disabled = @capture_writer.disabled?
-        ok = @capture_writer.write_line(e.to_json(@run, @pid) + "\n")
-        @write_errors += 1 if !ok && !was_disabled && @capture_writer.disabled?
-      end
+      return unless @capture_writer
+
+      was_disabled = @capture_writer.disabled?
+      ok = @capture_writer.write_line(e.to_json(@run, @pid) + "\n")
+      @write_errors += 1 if !ok && !was_disabled && @capture_writer.disabled?
     end
 
-    def notify_event(ev)
-      on_event(ev)
-    end
+    def notify_event(ev) = on_event(ev)
 
     def notify_batch(events_out, reqs_out, standalones_out)
       if events_out
@@ -1732,19 +1730,20 @@ module SpinProfiler
           j += 1
         end
       end
-      if standalones_out
-        k = 0
-        while k < standalones_out.length
-          rep = standalones_out[k]
-          emit_report_line(rep.to_line(@event_ring.dropped)) unless @report_io.nil?
-          on_standalone(rep)
-          k += 1
-        end
+      return unless standalones_out
+
+      k = 0
+      while k < standalones_out.length
+        rep = standalones_out[k]
+        emit_report_line(rep.to_line(@event_ring.dropped)) unless @report_io.nil?
+        on_standalone(rep)
+        k += 1
       end
     end
 
     def emit_report_line(line)
       return if @report_io.nil?
+
       @report_io.puts(line)
     rescue StandardError
       sync { @write_errors += 1 }
@@ -1769,17 +1768,17 @@ module SpinProfiler
       resolved_pid = pid.nil? ? Process.pid : pid
       super(
         clock, run, resolved_pid, capacity,
-        max_requests: max_requests,
-        max_spans_per_request: max_spans_per_request,
-        max_routes: max_routes,
-        max_statements: max_statements,
-        max_export_bytes: max_export_bytes,
-        report_io: report_io,
-        capture_path: capture_path,
-        max_file_bytes: max_file_bytes,
-        max_files: max_files,
-        capture_source: capture_source,
-        app_root: app_root
+        max_requests:,
+        max_spans_per_request:,
+        max_routes:,
+        max_statements:,
+        max_export_bytes:,
+        report_io:,
+        capture_path:,
+        max_file_bytes:,
+        max_files:,
+        capture_source:,
+        app_root:
       )
     end
   end

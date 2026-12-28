@@ -1,0 +1,83 @@
+# What reek found when spin-lint was added. Written by spin-lint --todo: fix and remove, don't add.
+detectors:
+  BooleanParameter:
+    exclude:
+    - SpinProfiler#self.assert_no_n_plus_one
+    - SpinProfiler#self.assert_queries
+    - SpinProfiler#self.detach
+    - SpinProfiler::Assertions#assert_no_n_plus_one
+    - SpinProfiler::Assertions#assert_queries
+    - SpinProfiler::Collector#initialize
+    - SpinProfiler::Open#initialize
+    - SpinProfiler::Report#to_json
+    - SpinProfiler::Sink#initialize
+  LongParameterList:
+    exclude:
+    - SpinProfiler::ActiveRequest#add_query
+    - SpinProfiler::ActiveRequest#initialize
+    - SpinProfiler::ActiveStandalone#initialize
+    - SpinProfiler::Collector#initialize
+    - SpinProfiler::Diagnostic#initialize
+    - SpinProfiler::Diagnostics#initialize
+    - SpinProfiler::Diagnostics#self.analyze
+    - SpinProfiler::DiagnosticsResult#initialize
+    - SpinProfiler::Event#fill
+    - SpinProfiler::Open#initialize
+    - SpinProfiler::QuerySample#initialize
+    - SpinProfiler::Report#close_span
+    - SpinProfiler::Report#diagnostics
+    - SpinProfiler::Report#finish_frame
+    - SpinProfiler::Report#open_span
+    - SpinProfiler::RequestReport#initialize
+    - SpinProfiler::Sink#close_span_in
+    - SpinProfiler::Sink#diagnostics
+    - SpinProfiler::Sink#finish_top
+    - SpinProfiler::Sink#initialize
+    - SpinProfiler::Sink#open_span
+    - SpinProfiler::StandaloneReport#initialize
+    - SpinProfiler::TelemetryExport#self.from_io
+    - SpinProfiler::TelemetryExport::Exporter#close_frame
+    - SpinProfiler::TelemetryExport::Exporter#finish_frame
+    - SpinProfiler::TelemetryExport::Exporter#finish_top
+    - SpinProfiler::TelemetryExport::Exporter#initialize
+    - SpinProfiler::TelemetryExport::Exporter#open_frame
+    - SpinProfiler::TelemetryExport::Result#initialize
+  ManualDispatch:
+    exclude:
+    - SpinProfiler::CLI#run_check
+    - SpinProfiler::CLI#run_export
+    - SpinProfiler::CLI#run_report
+    - SpinProfiler::TelemetryExport::Exporter#read_clock
+    - SpinProfiler::TelemetryExport::Exporter#resolve_request_id
+  MissingSafeMethod:
+    exclude:
+    - SpinProfiler::Report
+    - SpinProfiler::Sink
+    - SpinProfiler::TelemetryExport::Exporter
+  TooManyInstanceVariables:
+    exclude:
+    - SpinProfiler::ActiveRequest
+    - SpinProfiler::ActiveStandalone
+    - SpinProfiler::CaptureWriter
+    - SpinProfiler::Diagnostic
+    - SpinProfiler::Event
+    - SpinProfiler::Open
+    - SpinProfiler::QueryGroup
+    - SpinProfiler::Report
+    - SpinProfiler::RequestReport
+    - SpinProfiler::ScopeCapture
+    - SpinProfiler::Sink
+    - SpinProfiler::StandaloneReport
+    - SpinProfiler::TelemetryExport::Exporter
+    - SpinProfiler::TelemetryExport::Result
+  TooManyMethods:
+    exclude:
+    - SpinProfiler::Sink
+  UncommunicativeMethodName:
+    exclude:
+    - SpinProfiler::TelemetryExport::JsonEncoder#self.iso8601
+  UnusedParameters:
+    exclude:
+    - SpinProfiler::Sink#on_event
+    - SpinProfiler::Sink#on_request
+    - SpinProfiler::Sink#on_standalone

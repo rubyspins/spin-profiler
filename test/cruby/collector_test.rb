@@ -60,7 +60,7 @@ class CollectorTest < Minitest::Test
       capacity: 40,
       max_requests: 15
     )
-    500.times do |i|
+    500.times do |_i|
       sink.request_start("GET", "/items/:id")
       sink.query_start(1, "select", "hit", "app/items.rb:10")
       sink.query_finish(1, "ok")
@@ -146,7 +146,7 @@ class CollectorTest < Minitest::Test
     road_only = MiniRoad.new
     s1 = SpinProfiler::Collector.new(clock: FixedClock.new(10), run: "road", pid: 0)
     SpinProfiler.attach(s1, road: road_only)
-    road_only.request("GET", "/ping", 200) { }
+    road_only.request("GET", "/ping", 200) {}
     assert_equal 1, s1.requests.length
     assert_equal [], s1.last_request.phases
     assert_equal 0, s1.last_request.query_count
@@ -156,8 +156,8 @@ class CollectorTest < Minitest::Test
     db_only = MiniDb.new
     s2 = SpinProfiler::Collector.new(clock: FixedClock.new(10), run: "db", pid: 0)
     SpinProfiler.attach(s2, db: db_only)
-    db_only.transaction("app/job.rb:4") { db_only.query(7, "insert", "miss", 1) { } }
-    db_only.query(8, "select", "hit", 2) { }
+    db_only.transaction("app/job.rb:4") { db_only.query(7, "insert", "miss", 1) {} }
+    db_only.query(8, "select", "hit", 2) {}
     assert_equal 0, s2.requests.length
     assert_equal 2, s2.standalone.length
     assert_equal "transaction", s2.standalone[0].kind
@@ -170,21 +170,21 @@ class CollectorTest < Minitest::Test
     db = MiniDb.new
     out = StringIO.new
     s3 = SpinProfiler::Collector.new(clock: FixedClock.new(10), run: "both", pid: 0, report_io: out)
-    SpinProfiler.attach(s3, road: road, db: db)
+    SpinProfiler.attach(s3, road:, db:)
     road.request("POST", "/bookings", 201) do
-      road.phase("handler") { db.query(11, "insert", "miss", 1) { } }
+      road.phase("handler") { db.query(11, "insert", "miss", 1) {} }
     end
     assert_includes out.string, "POST /bookings 201"
     assert_includes out.string, "slowest=#11"
 
     # Detach closes open spans and stops future recording
     s3.request_start("GET", "/inflight")
-    SpinProfiler.detach(s3, road: road, db: db)
+    SpinProfiler.detach(s3, road:, db:)
     assert_nil road.observer
     assert_nil db.observer
     assert_equal 2, s3.requests.length
     assert s3.last_request.incomplete?
-    road.request("GET", "/after-detach", 200) { }
+    road.request("GET", "/after-detach", 200) {}
     assert_equal 2, s3.requests.length
   end
 
@@ -196,7 +196,7 @@ class CollectorTest < Minitest::Test
     # handler finish=140 (120us -> excl = 120 - 20 - 50 = 50us),
     # outer req finish=160 (150us)
     clock = ScriptedClock.new([0, 10, 20, 30, 50, 60, 70, 100, 110, 140, 160])
-    sink = SpinProfiler::Collector.new(clock: clock, run: "nest", pid: 0)
+    sink = SpinProfiler::Collector.new(clock:, run: "nest", pid: 0)
     sink.request_start("GET", "/outer")
     sink.phase_start("handler")
     sink.query_start(1, "select", "hit", "")
@@ -288,7 +288,7 @@ class CollectorTest < Minitest::Test
       )
 
       road = MiniRoad.new
-      SpinProfiler.attach(sink, road: road)
+      SpinProfiler.attach(sink, road:)
       ran = false
       road.request("GET", "/ok", 200) { ran = true }
 
