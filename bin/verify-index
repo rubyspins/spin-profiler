@@ -16,7 +16,7 @@ smoke = File.read("test/spin_index.rb")
 def run(dir, *cmd, error: nil)
   out, err, status = Open3.capture3(*cmd, chdir: dir)
   ok = error ? !status.success? && (out + err).include?(error) : status.success?
-  abort "#{cmd.join(' ')} failed in #{dir}\n#{out}#{err}" unless ok
+  abort "#{cmd.join(" ")} failed in #{dir}\n#{out}#{err}" unless ok
   out
 end
 
@@ -27,10 +27,10 @@ Dir.mktmpdir("spin-profiler-index-") do |tmp|
   path = ENV.fetch("PATH").split(File::PATH_SEPARATOR).select { |p| p.start_with?("/") }
   path.unshift(File.expand_path("bin", ENV["SPINEL_ROOT"])) if ENV["SPINEL_ROOT"]
   ENV.replace("PATH" => path.join(File::PATH_SEPARATOR), "HOME" => dir, "TMPDIR" => dir,
-              "LC_ALL" => "C", "SPIN_INDEX" => "file://#{index}", "GIT_ALLOW_PROTOCOL" => "file",
-              "GIT_CONFIG_NOSYSTEM" => "1", "GIT_AUTHOR_NAME" => "Spin fixture",
-              "GIT_COMMITTER_NAME" => "Spin fixture", "GIT_AUTHOR_EMAIL" => "fixture@example.invalid",
-              "GIT_COMMITTER_EMAIL" => "fixture@example.invalid")
+    "LC_ALL" => "C", "SPIN_INDEX" => "file://#{index}", "GIT_ALLOW_PROTOCOL" => "file",
+    "GIT_CONFIG_NOSYSTEM" => "1", "GIT_AUTHOR_NAME" => "Spin fixture",
+    "GIT_COMMITTER_NAME" => "Spin fixture", "GIT_AUTHOR_EMAIL" => "fixture@example.invalid",
+    "GIT_COMMITTER_EMAIL" => "fixture@example.invalid")
 
   spec.files.each do |file|
     target = File.join(pkg, file)
@@ -55,7 +55,7 @@ Dir.mktmpdir("spin-profiler-index-") do |tmp|
   run(index, "git", "add", "packages")
   run(index, "git", "commit", "-qm", "Local releases")
 
-  {"exact" => version, "range" => "~> #{version}"}.each do |name, constraint|
+  { "exact" => version, "range" => "~> #{version}" }.each do |name, constraint|
     ENV["HOME"] = File.join(dir, "home-#{name}")
     FileUtils.mkdir_p(ENV["HOME"])
     run(dir, "spin", "new", name)
@@ -73,7 +73,7 @@ Dir.mktmpdir("spin-profiler-index-") do |tmp|
     next unless name == "exact"
 
     run(app, "spin", "clean")
-    run(app, {"SPIN_OFFLINE" => "1"}, "spin", "build")
+    run(app, { "SPIN_OFFLINE" => "1" }, "spin", "build")
     abort "offline replay changed" unless run(app, "build/bin/#{name}") == expected && File.read(lock) == locked
     %w[cli report build_profile telemetry_export].each do |sub|
       File.write(src, %(require "spin_profiler/#{sub}"\n))

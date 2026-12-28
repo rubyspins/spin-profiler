@@ -25,11 +25,13 @@ def mask(text)
   ids = {}
   text.lines.map do |line|
     base = line[/"timestamp":([0-9.]+)/, 1].to_f
-    line.gsub(/"((?:event|trace|span|parent_span)_id)":"(\h+)"/) { %("#{$1}":"#{ids[$2] ||= "id#{ids.size + 1}"}") }
-        .gsub(/"((?:start_)?timestamp)":([0-9.]+)/) { %("#{$1}":#{($2.to_f - base).round(6)}) }
-        .gsub(/"sent_at":"\d{4}-\d\d-\d\dT[\d:.]+Z"/, '"sent_at":"now"')
-        .gsub(/"(length|bytes)":\d+/, '"\1":0')
-        .gsub(/\(\d+ bytes,/, "(0 bytes,")
+    line.gsub(/"((?:event|trace|span|parent_span)_id)":"(\h+)"/) do
+      %("#{Regexp.last_match(1)}":"#{ids[Regexp.last_match(2)] ||= "id#{ids.size + 1}"}")
+    end
+      .gsub(/"((?:start_)?timestamp)":([0-9.]+)/) { %("#{Regexp.last_match(1)}":#{(Regexp.last_match(2).to_f - base).round(6)}) }
+      .gsub(/"sent_at":"\d{4}-\d\d-\d\dT[\d:.]+Z"/, '"sent_at":"now"')
+      .gsub(/"(length|bytes)":\d+/, '"\1":0')
+      .gsub(/\(\d+ bytes,/, "(0 bytes,")
   end.join
 end
 
@@ -38,15 +40,17 @@ def observe(command, args, stdin)
     out, err, status = Open3.capture3(*command, *args, stdin_data: stdin, chdir: dir)
     file = File.join(dir, "out.jsonl")
     written = File.exist?(file) ? format("mode %o\n", File.stat(file).mode & 0o777) + File.read(file) : ""
-    {"exit status" => (status.exitstatus || status).to_s, "stdout" => out, "stderr" => err, "out.jsonl" => written}
+    { "exit status" => (status.exitstatus || status).to_s, "stdout" => out, "stderr" => err, "out.jsonl" => written }
   end
 end
 
 # The first line that differs, from just before the difference.
 def first_difference(ruby, native)
-  a, b = ruby.lines, native.lines
+  a = ruby.lines
+  b = native.lines
   line = (0..a.size).find { |i| a[i] != b[i] }
-  a, b = a[line].to_s, b[line].to_s
+  a = a[line].to_s
+  b = b[line].to_s
   from = [(0..a.size).find { |i| a[i] != b[i] } - 40, 0].max
   "  line #{line + 1}, CRuby:  #{a[from, 160].inspect}\n  line #{line + 1}, native: #{b[from, 160].inspect}"
 end

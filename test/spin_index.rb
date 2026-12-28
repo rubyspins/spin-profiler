@@ -14,9 +14,7 @@ raise "unexpected host-only BuildProfile" unless defined?(SpinProfiler::BuildPro
 raise "unexpected opt-in TelemetryExport" unless defined?(SpinProfiler::TelemetryExport).nil?
 
 class FixedClock < SpinProfiler::Clock
-  def initialize
-    @t = 100
-  end
+  def initialize = @t = 100
 
   def now_us
     @t += 10

@@ -24,7 +24,7 @@ class CLITest < Minitest::Test
     assert_equal "spin-profiler #{SpinProfiler::VERSION}\n", out
     assert_equal "", err
 
-    code, out, _ = run_cli("--help")
+    code, out, = run_cli("--help")
     assert_equal 0, code
     assert_includes out, "Usage: spin-profiler"
   end
@@ -57,7 +57,7 @@ class CLITest < Minitest::Test
     assert_equal "/workshops", list_req["route"]
     assert_equal 200, list_req["status"]
     assert_equal 610, list_req["elapsed_us"]
-    assert_equal ["filters", "handler", "render"], list_req["phases"].map { |p| p["name"] }
+    assert_equal %w[filters handler render], list_req["phases"].map { |p| p["name"] }
     assert_equal 120, list_req["phases"][1]["exclusive_us"]
     assert_equal 1, list_req["queries"]["count"]
     assert_equal 250, list_req["queries"]["duration_us"]

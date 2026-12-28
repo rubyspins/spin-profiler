@@ -15,11 +15,11 @@ class RealHostsTest < Minitest::Test
     end
 
     get "/posts" do
-      {comments: App.db[:posts].all.sum { |post| App.db[:comments].where(post_id: post["id"]).count }}
+      { comments: App.db[:posts].all.sum { |post| App.db[:comments].where(post_id: post["id"]).count } }
     end
 
     get "/posts/:id(int)" do |id|
-      {title: App.db[:posts].where(id: id).first["title"]}
+      { title: App.db[:posts].where(id:).first["title"] }
     end
   end
 

@@ -7,7 +7,7 @@ def run(db, n)
   i = 0
   t = now
   while i < n
-    db.query(1, "select", "hit", 1) { }
+    db.query(1, "select", "hit", 1) {}
     i += 1
   end
   ((now - t) * 1_000_000_000 / n).to_i

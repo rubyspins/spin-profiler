@@ -99,7 +99,7 @@ class DiagnosticsTest < Minitest::Test
   def test_threshold_boundaries_exact
     # origin=0; req [10, 200]; q1 [20, 20+49999]; q2 [60000, 60000+50000]
     clock = ScriptedClock.new([0, 10, 20, 50_019, 60_000, 110_000, 120_000])
-    sink = SpinProfiler::Collector.new(clock: clock, run: "b", pid: 1)
+    sink = SpinProfiler::Collector.new(clock:, run: "b", pid: 1)
     sink.request_start("GET", "/bounds")
     sink.query_start(1, "select", "hit", "app/b.rb:1")
     sink.query_finish(1, "ok") # 49_999us (just below 50_000)
@@ -249,7 +249,7 @@ class DiagnosticsTest < Minitest::Test
     end
     s_on.request_finish(200, "ok")
     src = s_on.events.find { |e| e.kind == "query.start" }.source
-    assert_match(/\Atest\/cruby\/diagnostics_test\.rb:\d+\z/, src)
+    assert_match(%r{\Atest/cruby/diagnostics_test\.rb:\d+\z}, src)
     refute_includes src, root
     assert_equal src, s_on.diagnostics(slow_query_us: 0).n_plus_one[0].source
 
@@ -284,8 +284,8 @@ class DiagnosticsTest < Minitest::Test
       {"v":1,"kind":"request.finish","run":"r","pid":1,"lane":1,"span":1,"parent":0,"t":400,"dur":390,"method":"GET","route":"/users/alice@example.com/sk_live_1234567890?pw=SECRET-CANARY","status":200,"outcome":"ok"}
     JSONL
 
-    code_txt, out_txt, _ = run_cli("check", "-", stdin: tainted)
-    code_json, out_json, _ = run_cli("check", "--format", "json", "-", stdin: tainted)
+    code_txt, out_txt, = run_cli("check", "-", stdin: tainted)
+    code_json, out_json, = run_cli("check", "--format", "json", "-", stdin: tainted)
     assert_equal 1, code_txt
     assert_equal 1, code_json
 
@@ -301,14 +301,14 @@ class DiagnosticsTest < Minitest::Test
     road = MiniRoad.new
     db = MiniDb.new
     sink = SpinProfiler::Collector.new(clock: StepClock.new(100), run: "assert", pid: 1)
-    SpinProfiler.attach(sink, road: road, db: db)
+    SpinProfiler.attach(sink, road:, db:)
 
     # Pass + return value preserved + transaction controls excluded from budget
     val = SpinProfiler.assert_queries(sink, max: 2) do
-      db.query(90, "begin", "unknown", -1) { }
-      db.query(1, "select", "hit", 2) { }
-      db.query(2, "select", "hit", 2) { }
-      db.query(91, "commit", "unknown", -1) { }
+      db.query(90, "begin", "unknown", -1) {}
+      db.query(1, "select", "hit", 2) {}
+      db.query(2, "select", "hit", 2) {}
+      db.query(91, "commit", "unknown", -1) {}
       :done
     end
     assert_equal :done, val
@@ -316,7 +316,7 @@ class DiagnosticsTest < Minitest::Test
     # Fail with structured result
     err = assert_raises(SpinProfiler::AssertionError) do
       SpinProfiler.assert_queries(sink, max: 2) do
-        3.times { db.query(1, "select", "hit", 1) { } }
+        3.times { db.query(1, "select", "hit", 1) {} }
       end
     end
     assert_equal "fail", err.status
@@ -327,7 +327,7 @@ class DiagnosticsTest < Minitest::Test
     SpinProfiler.assert_no_n_plus_one(sink, threshold: 3) do
       2.times do
         road.request("GET", "/ok", 200) do
-          2.times { db.query(1, "select", "hit", 1) { } }
+          2.times { db.query(1, "select", "hit", 1) {} }
         end
       end
     end
@@ -336,7 +336,7 @@ class DiagnosticsTest < Minitest::Test
     n1_err = assert_raises(SpinProfiler::AssertionError) do
       SpinProfiler.assert_no_n_plus_one(sink, threshold: 3) do
         road.request("GET", "/loop", 200) do
-          3.times { db.query(2, "select", "hit", 1, "app/loop.rb:5") { } }
+          3.times { db.query(2, "select", "hit", 1, "app/loop.rb:5") {} }
         end
       end
     end
@@ -347,18 +347,27 @@ class DiagnosticsTest < Minitest::Test
     # Exception inside block propagates and cleans up scope
     assert_raises(ArgumentError) do
       SpinProfiler.assert_queries(sink, max: 1) do
-        db.query(1, "select", "hit", 1) { }
+        db.query(1, "select", "hit", 1) {}
         raise ArgumentError, "user error"
       end
     end
     # Verify scope was removed so next assertion sees only its own 1 query
-    assert_equal :ok, SpinProfiler.assert_queries(sink, max: 1) { db.query(1, "select", "hit", 1) { }; :ok }
+    assert_equal :ok, SpinProfiler.assert_queries(sink, max: 1) {
+      db.query(1, "select", "hit", 1) {}
+      :ok
+    }
 
     # Mixin works with profiler_sink
     harness = MixinHarness.new
     harness.profiler_sink = sink
-    assert_equal :mixed, harness.assert_queries(max: 1) { db.query(1, "select", "hit", 1) { }; :mixed }
-    assert_equal :clean, harness.assert_no_n_plus_one { db.query(1, "select", "hit", 1) { }; :clean }
+    assert_equal :mixed, harness.assert_queries(max: 1) {
+      db.query(1, "select", "hit", 1) {}
+      :mixed
+    }
+    assert_equal :clean, harness.assert_no_n_plus_one {
+      db.query(1, "select", "hit", 1) {}
+      :clean
+    }
   end
 
   def test_assertions_distinguish_disabled_missing_and_truncated_captures
@@ -383,8 +392,8 @@ class DiagnosticsTest < Minitest::Test
     # Missing when detached
     road = MiniRoad.new
     detached = SpinProfiler::Collector.new(clock: StepClock.new(10), run: "det", pid: 1)
-    SpinProfiler.attach(detached, road: road)
-    SpinProfiler.detach(detached, road: road)
+    SpinProfiler.attach(detached, road:)
+    SpinProfiler.detach(detached, road:)
     e_det = assert_raises(SpinProfiler::CaptureError) do
       SpinProfiler.assert_no_n_plus_one(detached) { "after detach" }
     end
@@ -394,7 +403,7 @@ class DiagnosticsTest < Minitest::Test
     zero_cap = SpinProfiler::Collector.new(clock: StepClock.new(10), run: "z", pid: 1, capacity: 0)
     zero_cap.mark_attached
     e_zero = assert_raises(SpinProfiler::CaptureError) do
-      SpinProfiler.assert_queries(zero_cap, max: 3) { }
+      SpinProfiler.assert_queries(zero_cap, max: 3) {}
     end
     assert_equal "truncated", e_zero.status
 
@@ -462,7 +471,7 @@ class DiagnosticsTest < Minitest::Test
     assert_equal 1, doc["check_version"]
     assert_equal "fail", doc["status"]
     assert_equal ["possible_n_plus_one"], doc["failures"].map { |f| f["kind"] }
-    assert_equal ["repeated_write", "slow_query"], doc["advisory"].map { |a| a["kind"] }.sort
+    assert_equal %w[repeated_write slow_query], doc["advisory"].map { |a| a["kind"] }.sort
 
     # 3. With N+1 disabled, slow_query + repeated_write are advisory ONLY -> exit 0!
     code, out, err = run_cli("check", "--format", "json", "--n-plus-one", "0", N_PLUS_ONE_FIXTURE)
@@ -473,13 +482,13 @@ class DiagnosticsTest < Minitest::Test
     assert_equal 2, doc_adv["summary"]["advisory_count"]
 
     # 4. --fail-on-slow promotes slow_query to exit 1
-    code, out, _ = run_cli("check", "--format", "json", "--n-plus-one", "0", "--fail-on-slow", N_PLUS_ONE_FIXTURE)
+    code, out, = run_cli("check", "--format", "json", "--n-plus-one", "0", "--fail-on-slow", N_PLUS_ONE_FIXTURE)
     assert_equal 1, code
     assert_equal ["slow_query"], JSON.parse(out)["failures"].map { |f| f["kind"] }
 
     # 5. --max-queries deterministic budget fails even when N+1 is disabled (and excludes tx controls!)
     # In N_PLUS_ONE_FIXTURE: /workshops has 6 queries, /workshops/slow has 1, /workshops/bulk has 4 (tx controls excluded)
-    code, out, _ = run_cli("check", "--format", "json", "--n-plus-one", "0", "--max-queries", "5", N_PLUS_ONE_FIXTURE)
+    code, out, = run_cli("check", "--format", "json", "--n-plus-one", "0", "--max-queries", "5", N_PLUS_ONE_FIXTURE)
     assert_equal 1, code
     budget_fails = JSON.parse(out)["failures"]
     assert_equal 1, budget_fails.length
@@ -487,17 +496,17 @@ class DiagnosticsTest < Minitest::Test
     assert_equal 6, budget_fails[0]["actual"]
 
     # 6. Empty/missing capture exits 2
-    code, out, _ = run_cli("check", "--format", "json", "-", stdin: "# comment only\n")
+    code, out, = run_cli("check", "--format", "json", "-", stdin: "# comment only\n")
     assert_equal 2, code
     assert_equal "missing", JSON.parse(out)["status"]
 
     # 7. Incomplete/truncated capture exits 3 unless --allow-incomplete
     incomplete = '{"v":1,"kind":"request.start","run":"r","pid":1,"lane":1,"span":1,"parent":0,"t":10,"method":"GET","route":"/cut"}' + "\n"
-    code, out, _ = run_cli("check", "--format", "json", "-", stdin: incomplete)
+    code, out, = run_cli("check", "--format", "json", "-", stdin: incomplete)
     assert_equal 3, code
     assert_equal "truncated", JSON.parse(out)["status"]
 
-    code_ok, out_ok, _ = run_cli("check", "--format", "json", "--allow-incomplete", "-", stdin: incomplete)
+    code_ok, out_ok, = run_cli("check", "--format", "json", "--allow-incomplete", "-", stdin: incomplete)
     assert_equal 0, code_ok
     assert_equal "pass", JSON.parse(out_ok)["status"]
   end

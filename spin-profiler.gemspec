@@ -9,8 +9,8 @@ Gem::Specification.new do |spec|
   spec.summary = "Local request and query profiler for Road and Spinoff."
   spec.license = "MIT"
   spec.homepage = "https://github.com/rubyspins/spin-profiler"
-  spec.metadata = {"source_code_uri" => spec.homepage,
-                   "changelog_uri" => "#{spec.homepage}/blob/main/CHANGELOG.md", "rubygems_mfa_required" => "true"}
+  spec.metadata = { "source_code_uri" => spec.homepage,
+                   "changelog_uri" => "#{spec.homepage}/blob/main/CHANGELOG.md", "rubygems_mfa_required" => "true" }
   spec.required_ruby_version = ">= 3.3"
   spec.files = [
     "README.md", "LICENSE", "CHANGELOG.md",

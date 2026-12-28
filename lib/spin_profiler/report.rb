@@ -9,27 +9,27 @@ module SpinProfiler
     DEFAULT_MAX_SPANS_PER_REQUEST = 10_000
 
     attr_reader :requests, :standalone, :event_count, :orphans, :corrupt_lines,
-                :unsupported_lines, :dropped_events, :dropped_requests,
-                :dropped_spans, :dropped_routes, :dropped_statements
+      :unsupported_lines, :dropped_events, :dropped_requests,
+      :dropped_spans, :dropped_routes, :dropped_statements
 
     def self.from_file(path, max_bytes: nil, max_requests: DEFAULT_MAX_REQUESTS,
                        max_spans_per_request: DEFAULT_MAX_SPANS_PER_REQUEST)
       File.open(path, "r:UTF-8") do |io|
-        from_io(io, max_bytes: max_bytes, max_requests: max_requests,
-                    max_spans_per_request: max_spans_per_request)
+        from_io(io, max_bytes:, max_requests:,
+          max_spans_per_request:)
       end
     end
 
     def self.from_jsonl(text, max_bytes: nil, max_requests: DEFAULT_MAX_REQUESTS,
                         max_spans_per_request: DEFAULT_MAX_SPANS_PER_REQUEST)
       require "stringio"
-      from_io(StringIO.new(text), max_bytes: max_bytes, max_requests: max_requests,
-                                  max_spans_per_request: max_spans_per_request)
+      from_io(StringIO.new(text), max_bytes:, max_requests:,
+        max_spans_per_request:)
     end
 
     def self.from_io(io, max_bytes: nil, max_requests: DEFAULT_MAX_REQUESTS,
                      max_spans_per_request: DEFAULT_MAX_SPANS_PER_REQUEST)
-      builder = new(max_requests: max_requests, max_spans_per_request: max_spans_per_request)
+      builder = new(max_requests:, max_spans_per_request:)
       bytes_read = 0
       io.each_line do |line|
         if max_bytes && bytes_read + line.bytesize > max_bytes
@@ -76,13 +76,12 @@ module SpinProfiler
       @finished = false
     end
 
-    def count_dropped_event
-      @dropped_events += 1
-    end
+    def count_dropped_event = @dropped_events += 1
 
     def ingest_line(raw)
       stripped = raw.strip
       return if stripped.empty? || stripped.start_with?("#")
+
       rec = JSON.parse(stripped)
       unless rec.is_a?(Hash)
         @corrupt_lines += 1
@@ -162,11 +161,10 @@ module SpinProfiler
 
     def finish!
       return self if @finished
+
       @finished = true
       @lanes.each_value do |ln|
-        while !ln.stack.empty?
-          finish_top(ln, ln.last_t, 0, "incomplete")
-        end
+        finish_top(ln, ln.last_t, 0, "incomplete") until ln.stack.empty?
       end
       @requests = @request_ring.to_a
       @standalone = @standalone_ring.to_a
@@ -194,13 +192,13 @@ module SpinProfiler
       finish! unless @finished
       Diagnostics.analyze(
         @requests,
-        n_plus_one_threshold: n_plus_one_threshold,
-        repeated_write_threshold: repeated_write_threshold,
-        slow_query_us: slow_query_us,
-        min_samples: min_samples,
-        suppress: suppress,
-        max_groups: max_groups,
-        max_warnings: max_warnings
+        n_plus_one_threshold:,
+        repeated_write_threshold:,
+        slow_query_us:,
+        min_samples:,
+        suppress:,
+        max_groups:,
+        max_warnings:
       )
     end
 
@@ -230,9 +228,7 @@ module SpinProfiler
       }
     end
 
-    def to_json(pretty: false)
-      pretty ? JSON.pretty_generate(to_h) : JSON.generate(to_h)
-    end
+    def to_json(pretty: false) = pretty ? JSON.pretty_generate(to_h) : JSON.generate(to_h)
 
     def to_text
       finish! unless @finished
@@ -256,6 +252,7 @@ module SpinProfiler
 
     def report_outcome(val)
       return "incomplete" if val == "incomplete"
+
       Sanitize.outcome_ok(val)
     end
 
@@ -295,13 +292,9 @@ module SpinProfiler
       i = ln.stack.length - 1
       # Prefer exact span match when span id is present, otherwise nearest matching kind.
       if span > 0
-        while i >= 0 && !(ln.stack[i].kind == kind && ln.stack[i].span == span)
-          i -= 1
-        end
+        i -= 1 while i >= 0 && !(ln.stack[i].kind == kind && ln.stack[i].span == span)
       else
-        while i >= 0 && ln.stack[i].kind != kind
-          i -= 1
-        end
+        i -= 1 while i >= 0 && ln.stack[i].kind != kind
       end
       if i < 0
         @orphans += 1
@@ -327,15 +320,14 @@ module SpinProfiler
 
     def finish_frame(ln, o, t, status, outcome, rows = -1)
       return if o.dropped
+
       parent_frame = ln.stack.last
       dur = t > o.t ? t - o.t : 0
       parent_frame.add_child_interval(o.t, t) unless parent_frame.nil?
 
       if o.kind == "request"
         req = ln.requests.pop
-        if req
-          @request_ring.push(req.finalize(ln.run, ln.pid, status, outcome, t))
-        end
+        @request_ring.push(req.finalize(ln.run, ln.pid, status, outcome, t)) if req
       else
         cur_req = ln.requests.last
         if cur_req

@@ -5,7 +5,7 @@ require "spin_profiler"
 require_relative "hosts"
 
 def child_report(road, sink, path)
-  road.request("GET", "/child", 200) { }
+  road.request("GET", "/child", 200) {}
   first = sink.events[0]
   ok = sink.pid == Process.pid && sink.pid != 0 && sink.events.length == 2 &&
        first.kind == "request.start" && first.span == 1
@@ -16,8 +16,8 @@ end
 road = MiniRoad.new
 sink = SpinProfiler::Collector.new(run: "fork", capacity: 64)
 road.observer = sink
-road.request("GET", "/parent", 200) { }
-road.request("GET", "/parent", 200) { }
+road.request("GET", "/parent", 200) {}
+road.request("GET", "/parent", 200) {}
 parent_pid = sink.pid
 
 path = "build/fork_native.out"
@@ -28,4 +28,5 @@ result = File.exist?(path) ? File.read(path) : "child wrote nothing"
 raise "child: #{result}" unless result == "ok"
 raise "parent pid changed" unless sink.pid == parent_pid && parent_pid == Process.pid
 raise "parent lost events" unless sink.events.length == 5
+
 puts "fork_native: ok"
