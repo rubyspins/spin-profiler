@@ -156,6 +156,7 @@ module SpinProfiler
       when "transaction.finish"
         close_span(ln, "transaction", span, t, 0, report_outcome(rec["outcome"]))
       else
+        @event_count -= 1
         @unsupported_lines += 1
       end
     rescue JSON::ParserError
@@ -184,6 +185,8 @@ module SpinProfiler
       finish! unless @finished
       @dropped_events + @dropped_requests + @dropped_spans + @dropped_routes + @dropped_statements
     end
+
+    def invalid_records = @corrupt_lines + @unsupported_lines + @orphans
 
     def route_summary = RouteSummary.from_report(self)
 

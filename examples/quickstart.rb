@@ -5,6 +5,8 @@
 #   ruby -Ilib examples/quickstart.rb
 
 require "fileutils"
+require "shellwords"
+require "tmpdir"
 require "spin_profiler"
 require "spin_profiler/cli"
 
@@ -62,16 +64,17 @@ end
 
 def run_step(title, argv)
   puts "== #{title}"
-  puts "$ spin-profiler #{argv.join(" ")}"
+  puts "$ spin-profiler #{Shellwords.join(argv)}"
   code = SpinProfiler::CLI.run(argv)
   puts "(exit #{code})\n\n"
 end
 
 out_dir = ARGV[0] || "tmp/quickstart"
 FileUtils.mkdir_p(out_dir)
+paths = %w[before.jsonl after.jsonl].map { |name| File.join(out_dir, name) }
+out_dir = Dir.mktmpdir("run-", out_dir) if paths.any? { |path| File.exist?(path) || File.symlink?(path) }
 before_path = File.join(out_dir, "before.jsonl")
 after_path = File.join(out_dir, "after.jsonl")
-FileUtils.rm_f([before_path, after_path])
 
 capture_to(before_path) do |sink, clock|
   record_health(sink, clock)

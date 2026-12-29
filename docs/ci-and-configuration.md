@@ -2,7 +2,7 @@
 
 ## Development boot and configuration
 
-Keep `spin-profiler` out of production by loading it only from an explicit development or test entry point (see [examples/dev_boot.rb](../examples/dev_boot.rb)).
+Keep `spin-profiler` out of production by loading it only from an explicit development or test entry point (see [examples/dev_boot.rb](https://github.com/rubyspins/spin-profiler/blob/main/examples/dev_boot.rb)).
 
 ```ruby
 require "spin_profiler"
@@ -27,7 +27,7 @@ SpinProfiler.with_source("app/users.rb:12") do
 end
 ```
 
-For native Spinel builds, use a literal `require "spin_profiler"` (or `require "spin-profiler"`). The Spin package exposes only the portable collector, diagnostics, and assertions without host-only CLI, report, summary, diff, build, or telemetry export code (see [examples/report_native.rb](../examples/report_native.rb) and [test/spin_index.rb](../test/spin_index.rb)).
+For native Spinel builds, use a literal `require "spin_profiler"` (or `require "spin-profiler"`). The Spin package exposes only the portable collector, diagnostics, and assertions without host-only CLI, report, summary, diff, build, or telemetry export code (see [examples/report_native.rb](https://github.com/rubyspins/spin-profiler/blob/main/examples/report_native.rb) and [test/spin_index.rb](https://github.com/rubyspins/spin-profiler/blob/main/test/spin_index.rb)).
 
 ## CLI commands
 
@@ -77,6 +77,8 @@ spin-profiler diff before.jsonl after.jsonl --fail-on-query-increase
 
 - Latency (`median_us`, `p95_us`) is always reported but stays advisory so CI does not flake on noisy runners.
 - Routes present on only one side are marked `added` or `missing` and do not trigger `--fail-on-query-increase`.
+- If no method and route pair matches, `diff` warns and JSON includes `no_shared_routes` in `warnings`. The warning alone does not fail CI. Check `summary.compared` if your workflow requires overlap.
+- Compare similar workloads. Each capture has its own median and p95. A larger sample has more chances to include a high query count, and one request can raise the maximum.
 - Incomplete requests or dropped events on either side fail closed with exit `3` unless `--allow-incomplete` is passed.
 
 ### 3. Exit codes
@@ -126,7 +128,7 @@ SPINEL_ROOT="$SPINEL_ROOT" bin/check-cli
 ## Troubleshooting
 
 - **Exit `2` (`status=missing`) on `check` or `diff`**: the capture file had zero valid events. Confirm `SpinProfiler.attach` ran before the requests and `sink.close` (or `SpinProfiler.detach`) flushed the file.
-- **Exit `3` (`status=truncated`) on `check` or `diff`**: at least one span was left open or events/spans were dropped (for example via `--max-bytes` or ring capacity limits). Call `SpinProfiler.detach` cleanly after requests finish, raise ring/file limits, or pass `--allow-incomplete` when debugging a partial capture.
+- **Exit `3` (`status=truncated`) on `check` or `diff`**: the capture contains corrupt lines, unsupported events, orphan finishes, open spans or dropped data (for example via `--max-bytes` or ring capacity limits). Call `SpinProfiler.detach` cleanly after requests finish, raise ring/file limits, or pass `--allow-incomplete` when debugging a partial capture.
 - **`source=unavailable` in diagnostics**: CRuby caller capture is off by default (`capture_source: true` enables relative paths on CRuby). On Spinel, wrap call sites with `SpinProfiler.with_source("app/file.rb:12")`. Absolute paths and `..` segments are dropped by the allowlist.
 - **Query count differs from total SQL statements**: `summary`, `check`, `diff`, and `assert_queries` exclude transaction control statements (`begin`, `commit`, `rollback`, `savepoint`) so transactions do not inflate query budgets.
-- **`--route-max-queries` rejected with exit `2`**: pass an exact uppercase HTTP method, sanitized route template, and non-negative integer separated by `=`, e.g. `'GET /users/:id=4'`. Query strings and raw URLs are rejected.
+- **`--route-max-queries` rejected with exit `2`**: pass an exact uppercase HTTP method, sanitized route template, and non-negative integer separated by `=`, e.g. `'GET /users/:id=4'`. Query strings and raw URLs are rejected without printing the supplied rule.

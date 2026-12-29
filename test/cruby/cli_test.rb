@@ -1,6 +1,7 @@
 require "minitest/autorun"
 require "json"
 require "open3"
+require "shellwords"
 require "stringio"
 require "tmpdir"
 require "rbconfig"
@@ -16,6 +17,33 @@ class CLITest < Minitest::Test
     err = StringIO.new
     code = SpinProfiler::CLI.run(args, stdout: out, stderr: err, stdin: StringIO.new(stdin))
     [code, out.string, err.string]
+  end
+
+  def test_damaged_captures_cannot_silently_pass_ci
+    path = File.expand_path("../fixtures/batched_trace.jsonl", __dir__)
+    {
+      "corrupt_lines" => "{broken",
+      "unsupported_lines" => '{"v":2,"kind":"query.start"}',
+      "orphans" => '{"v":1,"kind":"query.finish"}'
+    }.each do |field, record|
+      input = File.read(path) + "\n#{record}\n"
+      code, out, = run_cli("check", "--format", "json", "-", stdin: input)
+      assert_equal 3, code
+      assert_equal 1, JSON.parse(out)["summary"][field]
+      assert_equal 0, run_cli("check", "--allow-incomplete", "-", stdin: input).first
+      assert_includes run_cli("summary", "-", stdin: input)[1], "invalid=1"
+      code, out, = run_cli("diff", path, "-", stdin: input)
+      assert_equal 3, code
+      assert_includes out, "invalid records before=0 after=1"
+      assert_equal 3, run_cli("diff", "-", path, stdin: input).first
+      assert_equal 0, run_cli("diff", "--allow-incomplete", "-", path, stdin: input).first
+    end
+  end
+
+  def test_unknown_events_alone_do_not_make_a_valid_capture
+    input = '{"v":1,"kind":"unknown"}'
+    assert_equal 2, run_cli("check", "-", stdin: input).first
+    assert_equal 2, run_cli("diff", "-", DESK_FIXTURE, stdin: input).first
   end
 
   def test_version_and_help
@@ -170,6 +198,15 @@ class CLITest < Minitest::Test
       assert_includes out, "status=pass requests=2 failures=0"
       assert_includes out, "improved   GET     /users"
       assert_includes out, "6 -> 2 (-4)"
+      command = out.lines.find { |line| line.start_with?("$ spin-profiler check") }
+      assert_equal "GET /users=5", Shellwords.split(command).last
+
+      original = File.join(dir, "after.jsonl")
+      File.write(original, "keep this capture")
+      rerun, err, status = Open3.capture3(RbConfig.ruby, "-I#{LIB}", script, dir)
+      assert status.success?, err
+      assert_equal "keep this capture", File.read(original)
+      assert_includes rerun, "6 -> 2 (-4)"
     end
   end
 end

@@ -11,7 +11,7 @@ app.observer = sink   # Road app
 db.observer  = sink   # each Spinoff database
 ```
 
-- No gem dependency, no runtime patching, no shared superclass. Hosts call plain methods and never `respond_to?`, `send` or `define_method`. [examples/hosts.rb](../examples/hosts.rb) shows the exact call shape.
+- No gem dependency, no runtime patching, no shared superclass. Hosts call plain methods and never `respond_to?`, `send` or `define_method`. [examples/hosts.rb](https://github.com/rubyspins/spin-profiler/blob/main/examples/hosts.rb) shows the exact call shape.
 - Setting an observer calls `hello(host, capabilities)`. `nil` detaches.
 - A span's finish goes to the observer that saw its start (the host keeps it in a local). Replacing or detaching mid-request leaves the old sink with a complete span and the new one with none. `Sink#close_open` ends what stays open as `incomplete`.
 - The host rescues `StandardError` from every callback and counts it. The application never sees observer errors.
@@ -72,9 +72,11 @@ The sink enforces it, whatever a host passes: method in the HTTP set else `OTHER
 
 `spin-profiler summary --format json` emits `summary_version: 1` and `event_schema: 1` grouping complete requests by `(method, route)` with `requests`, `median_us`, `p95_us`, and `max_queries` (excluding transaction control verbs). Incomplete requests and dropped data are reported separately in `totals`.
 
+`spin-profiler check` and `diff` treat corrupt lines, unsupported records and orphan finishes as incomplete input. With no recognized events, exit 2 takes precedence. The text summary warns about invalid records. JSON exposes `corrupt_lines`, `unsupported_lines` and `orphans`.
+
 `spin-profiler check` emits `check_version: 1` with deterministic per-request query count budgets (`--max-queries` and repeatable `--route-max-queries 'METHOD ROUTE=N'` overrides with global fallback), per-request N+1 grouping by `(statement, source)` (`possible_n_plus_one`, excluding overflow statement IDs `<= 0` and transaction control verbs), separate `repeated_write` and advisory `slow_query` warnings, and bounded cardinality (`max_groups`, `max_warnings`). Exit codes: `0` pass (advisory timing warnings do not fail by default), `1` deterministic violation, `2` usage/missing capture, `3` incomplete/truncated capture. Missing source sites render as `"unavailable"`.
 
-`spin-profiler diff` emits `diff_version: 1` comparing `RouteSummary` metrics from two captures (`before` and `after`). Routes present on only one side are marked `added` or `missing`; shared routes are marked `regressed`, `improved`, or `unchanged` by `max_queries` delta while latency deltas remain advisory. Exit codes: `0` pass, `1` query increase with `--fail-on-query-increase`, `2` usage/unreadable/missing capture, `3` incomplete or truncated comparison (override with `--allow-incomplete`).
+`spin-profiler diff` emits `diff_version: 1` comparing `RouteSummary` metrics from two captures (`before` and `after`). Routes present on only one side are marked `added` or `missing`; shared routes are marked `regressed`, `improved`, or `unchanged` by `max_queries` delta while latency deltas remain advisory. The `warnings` array contains `no_shared_routes` when both captures have recognized events but no complete method and route pair in common. Otherwise the array is empty. Exit codes: `0` pass, `1` query increase with `--fail-on-query-increase`, `2` usage/unreadable/missing capture, `3` incomplete or truncated comparison (override with `--allow-incomplete`).
 
 ## Support matrix
 

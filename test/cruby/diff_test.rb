@@ -59,6 +59,7 @@ class DiffTest < Minitest::Test
   def test_diff_fixtures_improvement_and_missing_routes
     code, out, err = run_cli("diff", N_PLUS_ONE_FIXTURE, BATCHED_FIXTURE)
     assert_equal 0, code, err
+    refute_includes out, "no shared routes"
     assert_includes out, "improved"
     assert_includes out, "missing"
     assert_includes out, "6 -> 2 (-4)"
@@ -72,6 +73,7 @@ class DiffTest < Minitest::Test
     assert_equal 0, doc["exit_code"]
     assert_equal 1, doc["summary"]["improved"]
     assert_equal 2, doc["summary"]["missing"]
+    assert_equal [], doc["warnings"]
     assert_equal [], doc["regressions"]
 
     workshops = doc["routes"].find { |r| r["route"] == "/workshops" }
@@ -109,6 +111,36 @@ class DiffTest < Minitest::Test
       assert_equal true, doc["fail_on_query_increase"]
       assert_equal 1, doc["regressions"].length
       assert_equal 4, doc["regressions"][0]["delta"]["max_queries"]
+    end
+  end
+
+  def test_unequal_samples_use_per_capture_latency_and_per_request_query_maximum
+    single = request_jsonl(span: 1, method: "GET", route: "/users", elapsed_us: 100, queries: ["select"])
+    many = Array.new(100) do |i|
+      request_jsonl(span: 1 + i * 3, method: "GET", route: "/users", start_t: i * 1000,
+        elapsed_us: 200 + i * 2, queries: ["select"])
+    end.join
+    args = %w[diff --format json --fail-on-query-increase]
+
+    with_captures(single, many) do |small, large|
+      code, out, err = run_cli(*args, small, large)
+      assert_equal 0, code, err
+      row = JSON.parse(out).fetch("routes").first
+      assert_equal "unchanged", row["status"]
+      assert_equal({ "requests" => 99, "median_us" => 199, "p95_us" => 288, "max_queries" => 0 }, row["delta"])
+
+      # A single expensive request matters even when the other 100 are unchanged.
+      File.open(large, "a") do |file|
+        file.write(request_jsonl(span: 301, method: "GET", route: "/users", start_t: 100_000,
+          elapsed_us: 500, queries: %w[select select]))
+      end
+      code, out, = run_cli(*args, small, large)
+      assert_equal 1, code
+      assert_equal 1, JSON.parse(out)["regressions"].first["delta"]["max_queries"]
+
+      code, out, = run_cli(*args, large, small)
+      assert_equal 0, code
+      assert_equal "improved", JSON.parse(out)["routes"].first["status"]
     end
   end
 
@@ -172,6 +204,24 @@ class DiffTest < Minitest::Test
     assert_operator doc["summary"]["dropped_before"], :>, 0
   end
 
+  def test_no_shared_routes_warns_without_failing_the_query_gate
+    before = request_jsonl(span: 1, method: "GET", route: "/users", elapsed_us: 100)
+    after = request_jsonl(span: 1, method: "POST", route: "/users", elapsed_us: 100, queries: ["insert"])
+    with_captures(before, after) do |left, right|
+      code, out, err = run_cli("diff", "--fail-on-query-increase", left, right)
+      assert_equal 0, code, err
+      assert_includes out, "warning: no shared routes"
+      assert_includes out, "added=1 missing=1"
+
+      code, out, = run_cli("diff", "--format", "json", left, right)
+      assert_equal 0, code
+      doc = JSON.parse(out)
+      assert_equal ["no_shared_routes"], doc["warnings"]
+      assert_equal 0, doc["summary"]["compared"]
+      assert_empty doc["regressions"]
+    end
+  end
+
   def test_diff_empty_reports_and_usage_errors
     hello_only = "{\"v\":1,\"kind\":\"hello\",\"run\":\"d\",\"pid\":1,\"lane\":0,\"span\":0,\"parent\":0,\"t\":1,\"name\":\"road\"}\n"
     with_captures(hello_only, hello_only) do |before_path, after_path|
@@ -180,12 +230,14 @@ class DiffTest < Minitest::Test
       doc = JSON.parse(out)
       assert_equal "pass", doc["status"]
       assert_equal [], doc["routes"]
+      assert_equal ["no_shared_routes"], doc["warnings"]
     end
 
     with_captures("", hello_only) do |before_path, after_path|
       code, out, = run_cli("diff", "--format", "json", before_path, after_path)
       assert_equal 2, code
       assert_equal "missing", JSON.parse(out)["status"]
+      assert_empty JSON.parse(out)["warnings"]
     end
 
     code, _, err = run_cli("diff", BATCHED_FIXTURE)
