@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1 (unreleased)
+
+- Warn about corrupt lines, unsupported events and orphan finishes in `summary`. For these captures, `check` and `diff` exit 3 unless `--allow-incomplete` is set. No recognized events still means exit 2.
+- Keep rejected `--route-max-queries` values out of error messages.
+- Include the quickstart in the gem, preserve existing captures on reruns and print shell-safe commands.
+
 ## 0.4.0 (2026-12-29)
 
 - Add `spin-profiler summary` (`SpinProfiler::RouteSummary`) to group complete requests by HTTP method and sanitized route with request counts, median and p95 latency, and maximum non-transaction queries per request (text and JSON).
