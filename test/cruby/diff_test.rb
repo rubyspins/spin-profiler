@@ -112,6 +112,36 @@ class DiffTest < Minitest::Test
     end
   end
 
+  def test_unequal_samples_use_per_capture_latency_and_per_request_query_maximum
+    single = request_jsonl(span: 1, method: "GET", route: "/users", elapsed_us: 100, queries: ["select"])
+    many = Array.new(100) do |i|
+      request_jsonl(span: 1 + i * 3, method: "GET", route: "/users", start_t: i * 1000,
+        elapsed_us: 200 + i * 2, queries: ["select"])
+    end.join
+    args = %w[diff --format json --fail-on-query-increase]
+
+    with_captures(single, many) do |small, large|
+      code, out, err = run_cli(*args, small, large)
+      assert_equal 0, code, err
+      row = JSON.parse(out).fetch("routes").first
+      assert_equal "unchanged", row["status"]
+      assert_equal({ "requests" => 99, "median_us" => 199, "p95_us" => 288, "max_queries" => 0 }, row["delta"])
+
+      # A single expensive request matters even when the other 100 are unchanged.
+      File.open(large, "a") do |file|
+        file.write(request_jsonl(span: 301, method: "GET", route: "/users", start_t: 100_000,
+          elapsed_us: 500, queries: %w[select select]))
+      end
+      code, out, = run_cli(*args, small, large)
+      assert_equal 1, code
+      assert_equal 1, JSON.parse(out)["regressions"].first["delta"]["max_queries"]
+
+      code, out, = run_cli(*args, large, small)
+      assert_equal 0, code
+      assert_equal "improved", JSON.parse(out)["routes"].first["status"]
+    end
+  end
+
   def test_diff_ties_gains_added_missing_and_advisory_latency
     before = request_jsonl(span: 1, method: "GET", route: "/tie", elapsed_us: 100, queries: %w[begin select select commit], start_t: 10) +
              request_jsonl(span: 20, method: "GET", route: "/gain", elapsed_us: 800, queries: %w[select select select], start_t: 500) +
