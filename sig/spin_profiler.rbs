@@ -110,6 +110,8 @@ module SpinProfiler
 
   # One completed query observation.
   class QuerySample
+    def self.app_count: (Array[QuerySample] samples) -> Integer
+
     attr_reader statement: Integer
     attr_reader operation: String
     attr_reader source: String
@@ -117,6 +119,7 @@ module SpinProfiler
     attr_reader outcome: String
     attr_reader rows: Integer
 
+    def tx_control?: () -> bool
     def read?: () -> bool
     def write?: () -> bool
     def failed?: () -> bool
@@ -148,6 +151,7 @@ module SpinProfiler
     attr_reader query_samples: Array[QuerySample]
 
     def incomplete?: () -> bool
+    def app_query_count: () -> Integer
 
     # The live summary line.
     def to_line: (?Integer dropped_events) -> String

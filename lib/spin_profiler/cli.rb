@@ -207,7 +207,7 @@ module SpinProfiler
 
       if max_queries
         report.requests.each do |req|
-          actual = req.query_samples.count { |q| !q.tx_control? }
+          actual = req.app_query_count
           next unless actual > max_queries
 
           failures << {

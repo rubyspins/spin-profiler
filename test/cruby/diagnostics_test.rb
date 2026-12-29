@@ -511,6 +511,27 @@ class DiagnosticsTest < Minitest::Test
     assert_equal "pass", JSON.parse(out_ok)["status"]
   end
 
+  def test_shared_app_query_count_excludes_transaction_controls
+    assert_equal 0, SpinProfiler::QuerySample.app_count([])
+
+    samples = [
+      SpinProfiler::QuerySample.new(90, "begin", "", 10, "ok"),
+      SpinProfiler::QuerySample.new(1, "select", "app/a.rb:1", 20, "ok"),
+      SpinProfiler::QuerySample.new(91, "savepoint", "", 10, "ok"),
+      SpinProfiler::QuerySample.new(2, "insert", "app/a.rb:2", 30, "ok"),
+      SpinProfiler::QuerySample.new(3, "update", "app/a.rb:3", 30, "ok"),
+      SpinProfiler::QuerySample.new(4, "delete", "app/a.rb:4", 30, "ok"),
+      SpinProfiler::QuerySample.new(92, "rollback", "", 10, "ok"),
+      SpinProfiler::QuerySample.new(93, "commit", "", 10, "ok")
+    ]
+    assert_equal 4, SpinProfiler::QuerySample.app_count(samples)
+
+    rep = SpinProfiler::Report.from_file(N_PLUS_ONE_FIXTURE)
+    bulk = rep.requests.find { |r| r.route == "/workshops/bulk" }
+    assert_equal 6, bulk.query_count
+    assert_equal 4, bulk.app_query_count
+  end
+
   def test_installed_executable_check_subprocess
     out, err, status = Open3.capture3(RbConfig.ruby, "-I#{LIB}", EXE, "check", "--max-queries", "3", BATCHED_FIXTURE)
     assert status.success?, err

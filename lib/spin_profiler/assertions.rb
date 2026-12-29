@@ -49,15 +49,7 @@ module SpinProfiler
       @incomplete = true if req.incomplete?
     end
 
-    def app_query_count
-      n = 0
-      i = 0
-      while i < @queries.length
-        n += 1 unless @queries[i].tx_control?
-        i += 1
-      end
-      n
-    end
+    def app_query_count = QuerySample.app_count(@queries)
   end
 
   # Synthetic single-scope RequestReport adapter so Diagnostics can analyze a block scope.

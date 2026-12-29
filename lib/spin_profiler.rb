@@ -445,6 +445,8 @@ module SpinProfiler
 
     def incomplete? = @incomplete
 
+    def app_query_count = QuerySample.app_count(@query_samples)
+
     def to_line(dropped_events = 0)
       st = @status > 0 ? @status.to_s : "-"
       line = "[spin-profiler] #{@method} #{@route} #{st} #{@elapsed_us}us"
