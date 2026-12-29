@@ -1,7 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 (2026-12-29)
 
+- Add `spin-profiler summary` (`SpinProfiler::RouteSummary`) to group complete requests by HTTP method and sanitized route with request counts, median and p95 latency, and maximum non-transaction queries per request (text and JSON).
+- Add repeatable `--route-max-queries 'METHOD ROUTE=N'` overrides to `spin-profiler check` with global `--max-queries` fallback.
+- Add `spin-profiler diff BEFORE AFTER` (`SpinProfiler::CaptureDiff`) to compare two saved captures and optionally fail CI with `--fail-on-query-increase` while keeping latency advisory and exiting `3` on incomplete comparisons by default.
+- Share non-transaction query counting (`QuerySample.app_count` / `RequestReport#app_query_count`) across `check`, `summary`, `diff`, and assertions.
+- Rewrite the README with real output and a runnable N+1 quickstart (`examples/quickstart.rb`), and add `docs/ci-and-configuration.md` with CI recipes and troubleshooting.
 - String literals are frozen in every file on CRuby too, as they always are on Spinel.
 
 ## 0.3.1 (2026-12-28)
