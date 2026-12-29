@@ -25,6 +25,38 @@ module SpinProfiler
 
     def self.run(argv, stdout: $stdout, stderr: $stderr, stdin: $stdin) = new(stdout:, stderr:, stdin:).run(argv.dup)
 
+    def self.parse_route_max_queries(specs)
+      budgets = {}
+      specs.each do |spec|
+        parsed = parse_route_budget(spec)
+        return [nil, "invalid --route-max-queries '#{spec}' (expected 'METHOD ROUTE=N' with N >= 0)"] unless parsed
+
+        budgets[parsed[0]] = parsed[1]
+      end
+      [budgets, nil]
+    end
+
+    def self.parse_route_budget(spec)
+      return nil unless spec.is_a?(String)
+
+      eq_idx = spec.rindex("=")
+      return nil if eq_idx.nil?
+
+      lhs = spec[0, eq_idx].strip
+      rhs = spec[(eq_idx + 1)..]
+      return nil unless rhs && /\A\d+\z/.match?(rhs)
+
+      parts = lhs.split
+      return nil unless parts.length == 2
+
+      method = parts[0]
+      route = parts[1]
+      return nil unless METHODS.include?(method) || method == "OTHER"
+      return nil if route.empty? || Sanitize.route_ok(route) != route
+
+      ["#{method} #{route}", rhs.to_i]
+    end
+
     def initialize(stdout: $stdout, stderr: $stderr, stdin: $stdin)
       @stdout = stdout
       @stderr = stderr
@@ -190,6 +222,7 @@ module SpinProfiler
       pretty = false
       max_bytes = nil
       max_queries = nil
+      route_budget_specs = []
       n_plus_one = DEFAULT_N_PLUS_ONE_THRESHOLD
       repeated_write = DEFAULT_REPEATED_WRITE_THRESHOLD
       slow_query_us = DEFAULT_SLOW_QUERY_US
@@ -205,6 +238,9 @@ module SpinProfiler
         o.on("--pretty", "Pretty-print JSON output") { pretty = true }
         o.on("--max-bytes N", Integer, "Maximum capture bytes to read") { |v| max_bytes = v }
         o.on("--max-queries N", Integer, "Max non-transaction queries per request (deterministic CI budget)") { |v| max_queries = v }
+        o.on("--route-max-queries SPEC", "Per-route query limit 'METHOD ROUTE=N' (repeatable)") do |v|
+          route_budget_specs << v
+        end
         o.on("--n-plus-one N", Integer, "Repeated read threshold per request (default: 3, 0 disables)") { |v| n_plus_one = v }
         o.on("--repeated-write N", Integer, "Repeated write threshold per request (default: 3, 0 disables)") { |v| repeated_write = v }
         o.on("--slow-query-us US", Integer, "Slow query advisory threshold in microseconds (default: 50000, 0 disables)") { |v| slow_query_us = v }
@@ -242,6 +278,12 @@ module SpinProfiler
         return 2
       end
 
+      route_max_queries, budget_error = CLI.parse_route_max_queries(route_budget_specs)
+      if budget_error
+        @stderr.puts "spin-profiler: #{budget_error}"
+        return 2
+      end
+
       if n_plus_one < 0 || repeated_write < 0 || slow_query_us < 0 || min_samples < 1
         @stderr.puts "spin-profiler: thresholds must be non-negative and --min-samples >= 1"
         return 2
@@ -274,10 +316,14 @@ module SpinProfiler
       failures = []
       advisory = []
 
-      if max_queries
+      if max_queries || !route_max_queries.empty?
         report.requests.each do |req|
+          key = "#{req.method} #{req.route}"
+          limit = route_max_queries.key?(key) ? route_max_queries[key] : max_queries
+          next if limit.nil?
+
           actual = req.app_query_count
-          next unless actual > max_queries
+          next unless actual > limit
 
           failures << {
             "kind" => "query_budget",
@@ -285,8 +331,8 @@ module SpinProfiler
             "method" => req.method,
             "request_span" => req.span,
             "actual" => actual,
-            "max" => max_queries,
-            "advice" => "Reduce query count to at most #{max_queries} for #{req.method} #{req.route}."
+            "max" => limit,
+            "advice" => "Reduce query count to at most #{limit} for #{req.method} #{req.route}."
           }
         end
       end
@@ -330,6 +376,7 @@ module SpinProfiler
         "exit_code" => exit_code,
         "thresholds" => {
           "max_queries" => max_queries,
+          "route_max_queries" => route_max_queries,
           "n_plus_one" => n_plus_one,
           "repeated_write" => repeated_write,
           "slow_query_us" => slow_query_us,
