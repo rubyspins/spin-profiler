@@ -4,6 +4,7 @@
 # Re-applies allowlist/redaction and uses interval union for exclusive phase time.
 require "json"
 require_relative "../spin_profiler"
+require_relative "summary"
 
 module SpinProfiler
   class Report
@@ -183,6 +184,8 @@ module SpinProfiler
       finish! unless @finished
       @dropped_events + @dropped_requests + @dropped_spans + @dropped_routes + @dropped_statements
     end
+
+    def route_summary = RouteSummary.from_report(self)
 
     def diagnostics(n_plus_one_threshold: DEFAULT_N_PLUS_ONE_THRESHOLD,
                     repeated_write_threshold: DEFAULT_REPEATED_WRITE_THRESHOLD,

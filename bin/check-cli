@@ -57,9 +57,10 @@ def first_difference(ruby, native)
 end
 
 cases = [[], %w[help], %w[version], %w[bogus], %w[report --bogus], %w[report missing.jsonl], %w[export --summary-json],
-         %w[report --help], %w[check --help], %w[export --help], %w[build --help]].map { |args| [args, ""] }
+         %w[report --help], %w[summary --help], %w[check --help], %w[export --help], %w[build --help]].map { |args| [args, ""] }
 CAPTURES.each do |path|
   cases << [["report", path], ""] << [["report", "--format", "json", "--pretty", path], ""]
+  cases << [["summary", path], ""] << [["summary", "--format", "json", "--pretty", path], ""]
   cases << [["check", path], ""] << [["check", "--format", "json", path], ""]
   cases << [["export", path], ""] << [["export", "-o", "out.jsonl", path], ""]
   cases << [["export", "-o", "out.jsonl", "--summary-json", path], ""]

@@ -12,6 +12,8 @@ module SpinProfiler
       Commands:
         report [--format text|json] [--pretty] [--max-bytes N] [PATH]
                                    Report requests from a saved local JSONL capture (or stdin).
+        summary [--format text|json] [--pretty] [--max-bytes N] [PATH]
+                                   Summarize complete requests by HTTP method and route.
         check [options] [PATH]     Check capture against query count budgets and N+1 diagnostics.
                                    Exit codes: 0 pass, 1 budget/N+1 failure, 2 usage/missing, 3 truncated.
         export [options] [PATH]    Export redacted transaction envelopes offline to a local file or stdout.
@@ -43,6 +45,8 @@ module SpinProfiler
         BuildProfile.run(argv, @stdout, @stderr)
       when "report"
         run_report(argv)
+      when "summary"
+        run_summary(argv)
       when "check"
         run_check(argv)
       when "export"
@@ -114,6 +118,71 @@ module SpinProfiler
     rescue SystemCallError, IOError => e
       @stderr.puts "spin-profiler: cannot read capture: #{e.message}"
       2
+    end
+
+    def run_summary(argv)
+      format = "text"
+      pretty = false
+      max_bytes = nil
+
+      parser = OptionParser.new do |o|
+        o.banner = "Usage: spin-profiler summary [--format text|json] [--pretty] [--max-bytes N] [PATH]"
+        o.on("-f", "--format FORMAT", "Output format: text or json (default: text)") { |v| format = v }
+        o.on("--pretty", "Pretty-print JSON output") { pretty = true }
+        o.on("--max-bytes N", Integer, "Maximum capture bytes to read") { |v| max_bytes = v }
+        o.on("-h", "--help", "Show help") do
+          @stdout.puts o
+          return 0
+        end
+      end
+
+      begin
+        parser.parse!(argv)
+      rescue OptionParser::ParseError => e
+        @stderr.puts "spin-profiler: #{e.message}"
+        return 2
+      end
+
+      unless format == "text" || format == "json"
+        @stderr.puts "spin-profiler: unsupported format '#{format}' (expected text or json)"
+        return 2
+      end
+
+      if max_bytes && max_bytes <= 0
+        @stderr.puts "spin-profiler: --max-bytes must be positive"
+        return 2
+      end
+
+      if argv.length > 1
+        @stderr.puts "spin-profiler: expected at most one capture file path"
+        return 2
+      end
+
+      report = read_capture(argv[0], max_bytes)
+      return 2 unless report
+
+      summary = report.route_summary
+      if format == "json"
+        @stdout.puts(pretty ? summary.to_pretty_json : summary.to_json)
+      else
+        @stdout.print summary.to_text
+      end
+      0
+    rescue SystemCallError, IOError => e
+      @stderr.puts "spin-profiler: cannot read capture: #{e.message}"
+      2
+    end
+
+    def read_capture(path, max_bytes)
+      if path.nil? || path == "-"
+        if path.nil? && @stdin.tty?
+          @stderr.puts "spin-profiler: pass a capture file path or pipe JSONL on stdin"
+          return nil
+        end
+        Report.from_io(@stdin, max_bytes:)
+      else
+        Report.from_file(path, max_bytes:)
+      end
     end
 
     def run_check(argv)
