@@ -613,11 +613,13 @@ class DiagnosticsTest < Minitest::Test
       "GET=5",
       "GET /users /extra=5",
       "NOPE /users=5",
-      "GET /users?a=1=5"
+      "GET /users?a=1=5",
+      "GET /users?token=private-value=5"
     ].each do |bad|
       code, _, err = run_cli("check", "--route-max-queries", bad, BATCHED_FIXTURE)
       assert_equal 2, code, "expected exit 2 for #{bad.inspect}"
       assert_includes err, "invalid --route-max-queries"
+      refute_includes err, "private-value"
     end
   end
 

@@ -33,7 +33,7 @@ module SpinProfiler
       budgets = {}
       specs.each do |spec|
         parsed = parse_route_budget(spec)
-        return [nil, "invalid --route-max-queries '#{spec}' (expected 'METHOD ROUTE=N' with N >= 0)"] unless parsed
+        return [nil, "invalid --route-max-queries (expected 'METHOD ROUTE=N' with N >= 0)"] unless parsed
 
         budgets[parsed[0]] = parsed[1]
       end
