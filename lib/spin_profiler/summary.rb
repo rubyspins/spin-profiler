@@ -150,6 +150,19 @@ module SpinProfiler
       gap > 0 ? (" " * gap) + text : text
     end
 
+    def self.column_widths(headers, rows)
+      widths = headers.map(&:length)
+      rows.each do |row|
+        idx = 0
+        while idx < row.length
+          len = row[idx].length
+          widths[idx] = len if len > widths[idx]
+          idx += 1
+        end
+      end
+      widths
+    end
+
     def initialize(routes, totals)
       @routes = routes
       @totals = totals
@@ -188,7 +201,7 @@ module SpinProfiler
 
     def append_table(lines)
       rows = @routes.map { |entry| format_row(entry) }
-      widths = column_widths(rows)
+      widths = RouteSummary.column_widths(HEADERS, rows)
       lines << format_columns(HEADERS, widths)
       rows.each { |row| lines << format_columns(row, widths) }
     end
@@ -202,19 +215,6 @@ module SpinProfiler
         "#{entry.p95_us}us",
         entry.max_queries.to_s
       ]
-    end
-
-    def column_widths(rows)
-      widths = HEADERS.map(&:length)
-      rows.each do |row|
-        idx = 0
-        while idx < row.length
-          len = row[idx].length
-          widths[idx] = len if len > widths[idx]
-          idx += 1
-        end
-      end
-      widths
     end
 
     def format_columns(row, widths)

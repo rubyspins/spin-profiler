@@ -1,0 +1,255 @@
+# frozen_string_literal: true
+
+# Compares two offline RouteSummary reports to highlight query and latency changes.
+require "json"
+require_relative "summary"
+
+module SpinProfiler
+  DIFF_VERSION = 1
+
+  # Comparison row for one HTTP method and sanitized route across two captures.
+  class DiffRoute
+    STATUS_RANK = {
+      "regressed" => 0,
+      "improved" => 1,
+      "unchanged" => 2,
+      "added" => 3,
+      "missing" => 4
+    }.freeze
+
+    attr_reader :before, :after, :status, :delta
+
+    def self.build(before_entry, after_entry)
+      if before_entry && after_entry
+        delta = compute_delta(before_entry, after_entry)
+        status = classify_change(delta["max_queries"])
+        new(before_entry, after_entry, status, delta)
+      elsif after_entry
+        new(nil, after_entry, "added", nil)
+      else
+        new(before_entry, nil, "missing", nil)
+      end
+    end
+
+    def self.compute_delta(before_entry, after_entry)
+      {
+        "requests" => after_entry.requests - before_entry.requests,
+        "median_us" => after_entry.median_us - before_entry.median_us,
+        "p95_us" => after_entry.p95_us - before_entry.p95_us,
+        "max_queries" => after_entry.max_queries - before_entry.max_queries
+      }
+    end
+
+    def self.classify_change(query_delta)
+      return "regressed" if query_delta > 0
+      return "improved" if query_delta < 0
+
+      "unchanged"
+    end
+
+    def initialize(before_entry, after_entry, status, delta)
+      @before = before_entry
+      @after = after_entry
+      @status = status
+      @delta = delta
+    end
+
+    def http_method = (@after || @before).http_method
+    def route = (@after || @before).route
+    def regressed? = @status == "regressed"
+    def sort_rank = STATUS_RANK[@status] || 5
+    def query_delta = @delta ? @delta["max_queries"] : 0
+    def sort_latency_us = @after ? @after.p95_us : @before.p95_us
+
+    def to_h
+      {
+        "method" => http_method,
+        "route" => route,
+        "status" => @status,
+        "before" => @before ? @before.metrics.to_h : nil,
+        "after" => @after ? @after.metrics.to_h : nil,
+        "delta" => @delta
+      }
+    end
+  end
+
+  # Text table formatter for CaptureDiff output.
+  module DiffFormatter
+    HEADERS = ["STATUS", "METHOD", "ROUTE", "REQUESTS", "MEDIAN", "P95", "MAX QUERIES"].freeze
+
+    def self.render(diff, outcome)
+      lines = []
+      append_table(lines, diff.routes) unless diff.routes.empty?
+      append_failures(lines, diff.regressions) if outcome[:status] == "fail"
+      lines << footer_line(diff, outcome)
+      append_warning(lines, diff)
+      lines.join("\n") + "\n"
+    end
+
+    def self.append_table(lines, routes)
+      rows = routes.map { |entry| format_row(entry) }
+      widths = RouteSummary.column_widths(HEADERS, rows)
+      lines << format_columns(HEADERS, widths)
+      rows.each { |row| lines << format_columns(row, widths) }
+    end
+
+    def self.format_row(entry)
+      before = entry.before
+      after = entry.after
+      [
+        entry.status,
+        entry.http_method,
+        entry.route,
+        "#{before ? before.requests : 0} -> #{after ? after.requests : 0}",
+        format_us_pair(before&.median_us, after&.median_us),
+        format_us_pair(before&.p95_us, after&.p95_us),
+        format_queries_pair(before, after, entry.delta)
+      ]
+    end
+
+    def self.format_us_pair(before_us, after_us)
+      left = before_us.nil? ? "-" : "#{before_us}us"
+      right = after_us.nil? ? "-" : "#{after_us}us"
+      "#{left} -> #{right}"
+    end
+
+    def self.format_queries_pair(before, after, delta)
+      return "- -> #{after.max_queries}" if before.nil?
+      return "#{before.max_queries} -> -" if after.nil?
+
+      change = delta["max_queries"]
+      signed = change > 0 ? "+#{change}" : change.to_s
+      "#{before.max_queries} -> #{after.max_queries} (#{signed})"
+    end
+
+    def self.format_columns(row, widths)
+      [
+        RouteSummary.pad_right(row[0], widths[0]),
+        RouteSummary.pad_right(row[1], widths[1]),
+        RouteSummary.pad_right(row[2], widths[2]),
+        RouteSummary.pad_left(row[3], widths[3]),
+        RouteSummary.pad_left(row[4], widths[4]),
+        RouteSummary.pad_left(row[5], widths[5]),
+        RouteSummary.pad_left(row[6], widths[6])
+      ].join("  ")
+    end
+
+    def self.append_failures(lines, regressions)
+      regressions.each do |entry|
+        lines << "[spin-profiler] FAIL query_increase #{entry.http_method} #{entry.route} " \
+                 "before=#{entry.before.max_queries} after=#{entry.after.max_queries} (+#{entry.query_delta})"
+      end
+    end
+
+    def self.footer_line(diff, outcome)
+      counts = diff.summary_counts
+      "[spin-profiler] diff: status=#{outcome[:status]} compared=#{counts["compared"]} " \
+      "regressed=#{counts["regressed"]} improved=#{counts["improved"]} " \
+      "unchanged=#{counts["unchanged"]} added=#{counts["added"]} missing=#{counts["missing"]} " \
+      "incomplete=#{counts["incomplete_before"]}/#{counts["incomplete_after"]} " \
+      "dropped=#{counts["dropped_before"]}/#{counts["dropped_after"]}"
+    end
+
+    def self.append_warning(lines, diff)
+      return unless diff.incomplete?
+
+      counts = diff.summary_counts
+      lines << "[spin-profiler] warning: incomplete comparison " \
+               "(before: incomplete=#{counts["incomplete_before"]} dropped=#{counts["dropped_before"]}; " \
+               "after: incomplete=#{counts["incomplete_after"]} dropped=#{counts["dropped_after"]})"
+    end
+  end
+
+  # Before-and-after performance comparison built from two RouteSummary objects.
+  class CaptureDiff
+    attr_reader :before, :after, :routes
+
+    def self.from_reports(before_report, after_report) = compare(RouteSummary.from_report(before_report), RouteSummary.from_report(after_report))
+
+    def self.compare(before_summary, after_summary)
+      keys = collect_keys(before_summary, after_summary)
+      rows = keys.map { |key| DiffRoute.build(before_summary[key], after_summary[key]) }
+      new(before_summary, after_summary, sort_rows(rows))
+    end
+
+    def self.collect_keys(before_summary, after_summary)
+      seen = {}
+      keys = []
+      [before_summary, after_summary].each do |summary|
+        summary.routes.each do |entry|
+          key = entry.key
+          next if seen[key]
+
+          seen[key] = true
+          keys << key
+        end
+      end
+      keys
+    end
+
+    def self.sort_rows(rows)
+      rows.sort do |left, right|
+        cmp = left.sort_rank <=> right.sort_rank
+        cmp = right.query_delta <=> left.query_delta if cmp == 0
+        cmp = right.sort_latency_us <=> left.sort_latency_us if cmp == 0
+        cmp = left.http_method <=> right.http_method if cmp == 0
+        cmp == 0 ? left.route <=> right.route : cmp
+      end
+    end
+
+    def initialize(before_summary, after_summary, routes)
+      @before = before_summary
+      @after = after_summary
+      @routes = routes
+    end
+
+    def regressions = @routes.select(&:regressed?)
+
+    def missing? = @before.event_count == 0 || @after.event_count == 0
+
+    def incomplete?
+      @before.incomplete_count > 0 || @after.incomplete_count > 0 ||
+        @before.dropped_total > 0 || @after.dropped_total > 0
+    end
+
+    def evaluate(fail_mode = :advisory, incomplete_mode = :strict)
+      if missing?
+        { status: "missing", exit_code: 2, fail_on_query_increase: fail_mode == :fail_on_query_increase }
+      elsif incomplete? && incomplete_mode != :allow_incomplete
+        { status: "truncated", exit_code: 3, fail_on_query_increase: fail_mode == :fail_on_query_increase }
+      elsif fail_mode == :fail_on_query_increase && !regressions.empty?
+        { status: "fail", exit_code: 1, fail_on_query_increase: true }
+      else
+        { status: "pass", exit_code: 0, fail_on_query_increase: fail_mode == :fail_on_query_increase }
+      end
+    end
+
+    def summary_counts
+      counts = { "regressed" => 0, "improved" => 0, "unchanged" => 0, "added" => 0, "missing" => 0 }
+      @routes.each { |entry| counts[entry.status] += 1 }
+      counts["compared"] = counts["regressed"] + counts["improved"] + counts["unchanged"]
+      counts["incomplete_before"] = @before.incomplete_count
+      counts["incomplete_after"] = @after.incomplete_count
+      counts["dropped_before"] = @before.dropped_total
+      counts["dropped_after"] = @after.dropped_total
+      counts
+    end
+
+    def payload_for(outcome)
+      {
+        "diff_version" => DIFF_VERSION,
+        "event_schema" => SCHEMA,
+        "status" => outcome[:status],
+        "exit_code" => outcome[:exit_code],
+        "fail_on_query_increase" => outcome[:fail_on_query_increase],
+        "before" => @before.totals,
+        "after" => @after.totals,
+        "summary" => summary_counts,
+        "regressions" => regressions.map(&:to_h),
+        "routes" => @routes.map(&:to_h)
+      }
+    end
+
+    def to_text(outcome) = DiffFormatter.render(self, outcome)
+  end
+end

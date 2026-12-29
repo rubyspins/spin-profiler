@@ -3,6 +3,7 @@
 # The spin-profiler command. It runs on CRuby, and bin/check-cli keeps it compiling with Spinel.
 require "optparse"
 require_relative "report"
+require_relative "diff"
 
 module SpinProfiler
   class CLI
@@ -16,6 +17,9 @@ module SpinProfiler
                                    Summarize complete requests by HTTP method and route.
         check [options] [PATH]     Check capture against query count budgets and N+1 diagnostics.
                                    Exit codes: 0 pass, 1 budget/N+1 failure, 2 usage/missing, 3 truncated.
+        diff [options] BEFORE AFTER
+                                   Compare two captures by method and route.
+                                   Exit codes: 0 pass, 1 query increase, 2 usage/missing, 3 truncated.
         export [options] [PATH]    Export redacted transaction envelopes offline to a local file or stdout.
                                    Exit codes: 0 ok, 2 usage/missing/write error, 3 incomplete/truncated.
         build [options] FILE       Measure a native Spinel build and check optional size/time budgets.
@@ -81,6 +85,8 @@ module SpinProfiler
         run_summary(argv)
       when "check"
         run_check(argv)
+      when "diff"
+        run_diff(argv)
       when "export"
         run_export(argv)
       else
@@ -430,6 +436,78 @@ module SpinProfiler
       "#{h["kind"]} #{h["method"]} #{h["route"]} stmt=#{stmt} op=#{h["operation"]} " \
       "source=#{h["source"]} count=#{h["count"]}#{fail_part} total=#{h["total_us"]}us " \
       "max=#{h["max_us"]}us threshold=#{thresh_unit} | #{h["advice"]}"
+    end
+
+    def run_diff(argv)
+      opts = parse_diff_options(argv)
+      return opts if opts.is_a?(Integer)
+
+      return 2 unless valid_diff_args?(argv, opts)
+
+      before_report = read_capture(argv[0], opts[:max_bytes])
+      after_report = read_capture(argv[1], opts[:max_bytes])
+      return 2 unless before_report && after_report
+
+      emit_diff(CaptureDiff.from_reports(before_report, after_report), opts)
+    rescue SystemCallError, IOError => e
+      @stderr.puts "spin-profiler: cannot read capture: #{e.message}"
+      2
+    end
+
+    def parse_diff_options(argv)
+      opts = { format: "text", pretty: false, max_bytes: nil, fail_mode: :advisory, incomplete_mode: :strict }
+      parser = OptionParser.new do |o|
+        o.banner = "Usage: spin-profiler diff [options] BEFORE AFTER"
+        o.on("-f", "--format FORMAT", "Output format: text or json (default: text)") { |v| opts[:format] = v }
+        o.on("--pretty", "Pretty-print JSON output") { opts[:pretty] = true }
+        o.on("--max-bytes N", Integer, "Maximum capture bytes to read per file") { |v| opts[:max_bytes] = v }
+        o.on("--fail-on-query-increase", "Exit 1 if max queries per request increases on a shared route") do
+          opts[:fail_mode] = :fail_on_query_increase
+        end
+        o.on("--allow-incomplete", "Do not exit 3 on incomplete or truncated captures") do
+          opts[:incomplete_mode] = :allow_incomplete
+        end
+        o.on("-h", "--help", "Show help") do
+          @stdout.puts o
+          return 0
+        end
+      end
+      parser.parse!(argv)
+      opts
+    rescue OptionParser::ParseError => e
+      @stderr.puts "spin-profiler: #{e.message}"
+      2
+    end
+
+    def valid_diff_args?(argv, opts)
+      unless opts[:format] == "text" || opts[:format] == "json"
+        @stderr.puts "spin-profiler: unsupported format '#{opts[:format]}' (expected text or json)"
+        return false
+      end
+      if opts[:max_bytes] && opts[:max_bytes] <= 0
+        @stderr.puts "spin-profiler: --max-bytes must be positive"
+        return false
+      end
+      if argv.length != 2
+        @stderr.puts "spin-profiler: expected BEFORE and AFTER capture paths"
+        return false
+      end
+      if argv[0] == "-" && argv[1] == "-"
+        @stderr.puts "spin-profiler: cannot read both BEFORE and AFTER from stdin"
+        return false
+      end
+      true
+    end
+
+    def emit_diff(diff, opts)
+      outcome = diff.evaluate(opts[:fail_mode], opts[:incomplete_mode])
+      if opts[:format] == "json"
+        payload = diff.payload_for(outcome)
+        @stdout.puts(opts[:pretty] ? JSON.pretty_generate(payload) : JSON.generate(payload))
+      else
+        @stdout.print diff.to_text(outcome)
+      end
+      outcome[:exit_code]
     end
 
     def run_export(argv)

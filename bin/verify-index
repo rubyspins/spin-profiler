@@ -76,7 +76,7 @@ Dir.mktmpdir("spin-profiler-index-") do |tmp|
     run(app, "spin", "clean")
     run(app, { "SPIN_OFFLINE" => "1" }, "spin", "build")
     abort "offline replay changed" unless run(app, "build/bin/#{name}") == expected && File.read(lock) == locked
-    %w[cli report summary build_profile telemetry_export].each do |sub|
+    %w[cli report summary diff build_profile telemetry_export].each do |sub|
       File.write(src, %(require "spin_profiler/#{sub}"\n))
       run(app, "spin", "build", error: "cannot load such file -- spin_profiler/#{sub}")
     end
