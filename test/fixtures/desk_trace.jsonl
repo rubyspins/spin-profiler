@@ -1,4 +1,4 @@
-# Synthetic Workshop Desk capture fixture (for CLI tests and task 19 comparison until 15/16 land).
+# Synthetic Workshop Desk capture fixture for CLI and export tests.
 {"v":1,"kind":"hello","run":"desk-dev","pid":4201,"lane":0,"span":0,"parent":0,"t":5,"name":"road:request,phase"}
 {"v":1,"kind":"hello","run":"desk-dev","pid":4201,"lane":0,"span":0,"parent":0,"t":8,"name":"spinoff:query,transaction,rows"}
 {"v":1,"kind":"request.start","run":"desk-dev","pid":4201,"lane":1,"span":1,"parent":0,"t":100,"method":"GET","route":"/workshops"}

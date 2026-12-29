@@ -11,7 +11,7 @@ app.observer = sink   # Road app
 db.observer  = sink   # each Spinoff database
 ```
 
-- No gem dependency, no runtime patching, no shared superclass. Hosts call plain methods and never `respond_to?`, `send` or `define_method`. [examples/hosts.rb](../examples/hosts.rb) shows the exact call shape.
+- No gem dependency, no runtime patching, no shared superclass. Hosts call plain methods and never `respond_to?`, `send` or `define_method`. [examples/hosts.rb](https://github.com/rubyspins/spin-profiler/blob/main/examples/hosts.rb) shows the exact call shape.
 - Setting an observer calls `hello(host, capabilities)`. `nil` detaches.
 - A span's finish goes to the observer that saw its start (the host keeps it in a local). Replacing or detaching mid-request leaves the old sink with a complete span and the new one with none. `Sink#close_open` ends what stays open as `incomplete`.
 - The host rescues `StandardError` from every callback and counts it. The application never sees observer errors.

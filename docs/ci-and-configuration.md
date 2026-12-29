@@ -2,7 +2,7 @@
 
 ## Development boot and configuration
 
-Keep `spin-profiler` out of production by loading it only from an explicit development or test entry point (see [examples/dev_boot.rb](../examples/dev_boot.rb)).
+Keep `spin-profiler` out of production by loading it only from an explicit development or test entry point (see [examples/dev_boot.rb](https://github.com/rubyspins/spin-profiler/blob/main/examples/dev_boot.rb)).
 
 ```ruby
 require "spin_profiler"
@@ -27,7 +27,7 @@ SpinProfiler.with_source("app/users.rb:12") do
 end
 ```
 
-For native Spinel builds, use a literal `require "spin_profiler"` (or `require "spin-profiler"`). The Spin package exposes only the portable collector, diagnostics, and assertions without host-only CLI, report, summary, diff, build, or telemetry export code (see [examples/report_native.rb](../examples/report_native.rb) and [test/spin_index.rb](../test/spin_index.rb)).
+For native Spinel builds, use a literal `require "spin_profiler"` (or `require "spin-profiler"`). The Spin package exposes only the portable collector, diagnostics, and assertions without host-only CLI, report, summary, diff, build, or telemetry export code (see [examples/report_native.rb](https://github.com/rubyspins/spin-profiler/blob/main/examples/report_native.rb) and [test/spin_index.rb](https://github.com/rubyspins/spin-profiler/blob/main/test/spin_index.rb)).
 
 ## CLI commands
 
