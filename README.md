@@ -61,6 +61,8 @@ spin-profiler diff before.jsonl after.jsonl
 spin-profiler diff before.jsonl after.jsonl --fail-on-query-increase
 ```
 
+If no HTTP method and route appear in both captures, `diff` warns that it could not check for regressions. This warning alone leaves the exit code unchanged.
+
 Output of `diff`:
 
 ```text

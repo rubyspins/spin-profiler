@@ -2,6 +2,7 @@
 
 ## 0.4.1 (unreleased)
 
+- Warn in text and JSON when `diff` has no shared routes to compare. Exit codes stay unchanged for this warning.
 - Warn about corrupt lines, unsupported events and orphan finishes in `summary`. For these captures, `check` and `diff` exit 3 unless `--allow-incomplete` is set. No recognized events still means exit 2.
 - Keep rejected `--route-max-queries` values out of error messages.
 - Include the quickstart in the gem, preserve existing captures on reruns and print shell-safe commands.

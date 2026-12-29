@@ -81,8 +81,12 @@ module SpinProfiler
       lines = []
       append_table(lines, diff.routes) unless diff.routes.empty?
       append_failures(lines, diff.regressions) if outcome[:status] == "fail"
-      lines << footer_line(diff, outcome)
-      append_warning(lines, diff)
+      counts = diff.summary_counts
+      lines << footer_line(counts, outcome)
+      if diff.no_shared_routes?(counts)
+        lines << "[spin-profiler] warning: no shared routes. Query regressions could not be checked. Compare the same HTTP methods and routes."
+      end
+      append_warning(lines, diff, counts)
       lines.join("\n") + "\n"
     end
 
@@ -141,8 +145,7 @@ module SpinProfiler
       end
     end
 
-    def self.footer_line(diff, outcome)
-      counts = diff.summary_counts
+    def self.footer_line(counts, outcome)
       "[spin-profiler] diff: status=#{outcome[:status]} compared=#{counts["compared"]} " \
       "regressed=#{counts["regressed"]} improved=#{counts["improved"]} " \
       "unchanged=#{counts["unchanged"]} added=#{counts["added"]} missing=#{counts["missing"]} " \
@@ -150,10 +153,9 @@ module SpinProfiler
       "dropped=#{counts["dropped_before"]}/#{counts["dropped_after"]}"
     end
 
-    def self.append_warning(lines, diff)
+    def self.append_warning(lines, diff, counts)
       return unless diff.incomplete?
 
-      counts = diff.summary_counts
       lines << "[spin-profiler] warning: incomplete comparison " \
                "(before: incomplete=#{counts["incomplete_before"]} dropped=#{counts["dropped_before"]}; " \
                "after: incomplete=#{counts["incomplete_after"]} dropped=#{counts["dropped_after"]})"
@@ -239,7 +241,10 @@ module SpinProfiler
       counts
     end
 
+    def no_shared_routes?(counts) = !missing? && counts["compared"] == 0
+
     def payload_for(outcome)
+      counts = summary_counts
       {
         "diff_version" => DIFF_VERSION,
         "event_schema" => SCHEMA,
@@ -248,7 +253,8 @@ module SpinProfiler
         "fail_on_query_increase" => outcome[:fail_on_query_increase],
         "before" => @before.totals,
         "after" => @after.totals,
-        "summary" => summary_counts,
+        "summary" => counts,
+        "warnings" => no_shared_routes?(counts) ? ["no_shared_routes"] : [],
         "regressions" => regressions.map(&:to_h),
         "routes" => @routes.map(&:to_h)
       }

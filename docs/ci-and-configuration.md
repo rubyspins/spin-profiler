@@ -77,6 +77,8 @@ spin-profiler diff before.jsonl after.jsonl --fail-on-query-increase
 
 - Latency (`median_us`, `p95_us`) is always reported but stays advisory so CI does not flake on noisy runners.
 - Routes present on only one side are marked `added` or `missing` and do not trigger `--fail-on-query-increase`.
+- If no method and route pair matches, `diff` warns and JSON includes `no_shared_routes` in `warnings`. The warning alone does not fail CI. Check `summary.compared` if your workflow requires overlap.
+- Compare similar workloads. Each capture has its own median and p95. A larger sample has more chances to include a high query count, and one request can raise the maximum.
 - Incomplete requests or dropped events on either side fail closed with exit `3` unless `--allow-incomplete` is passed.
 
 ### 3. Exit codes

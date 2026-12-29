@@ -59,6 +59,7 @@ class DiffTest < Minitest::Test
   def test_diff_fixtures_improvement_and_missing_routes
     code, out, err = run_cli("diff", N_PLUS_ONE_FIXTURE, BATCHED_FIXTURE)
     assert_equal 0, code, err
+    refute_includes out, "no shared routes"
     assert_includes out, "improved"
     assert_includes out, "missing"
     assert_includes out, "6 -> 2 (-4)"
@@ -72,6 +73,7 @@ class DiffTest < Minitest::Test
     assert_equal 0, doc["exit_code"]
     assert_equal 1, doc["summary"]["improved"]
     assert_equal 2, doc["summary"]["missing"]
+    assert_equal [], doc["warnings"]
     assert_equal [], doc["regressions"]
 
     workshops = doc["routes"].find { |r| r["route"] == "/workshops" }
@@ -202,6 +204,24 @@ class DiffTest < Minitest::Test
     assert_operator doc["summary"]["dropped_before"], :>, 0
   end
 
+  def test_no_shared_routes_warns_without_failing_the_query_gate
+    before = request_jsonl(span: 1, method: "GET", route: "/users", elapsed_us: 100)
+    after = request_jsonl(span: 1, method: "POST", route: "/users", elapsed_us: 100, queries: ["insert"])
+    with_captures(before, after) do |left, right|
+      code, out, err = run_cli("diff", "--fail-on-query-increase", left, right)
+      assert_equal 0, code, err
+      assert_includes out, "warning: no shared routes"
+      assert_includes out, "added=1 missing=1"
+
+      code, out, = run_cli("diff", "--format", "json", left, right)
+      assert_equal 0, code
+      doc = JSON.parse(out)
+      assert_equal ["no_shared_routes"], doc["warnings"]
+      assert_equal 0, doc["summary"]["compared"]
+      assert_empty doc["regressions"]
+    end
+  end
+
   def test_diff_empty_reports_and_usage_errors
     hello_only = "{\"v\":1,\"kind\":\"hello\",\"run\":\"d\",\"pid\":1,\"lane\":0,\"span\":0,\"parent\":0,\"t\":1,\"name\":\"road\"}\n"
     with_captures(hello_only, hello_only) do |before_path, after_path|
@@ -210,12 +230,14 @@ class DiffTest < Minitest::Test
       doc = JSON.parse(out)
       assert_equal "pass", doc["status"]
       assert_equal [], doc["routes"]
+      assert_equal ["no_shared_routes"], doc["warnings"]
     end
 
     with_captures("", hello_only) do |before_path, after_path|
       code, out, = run_cli("diff", "--format", "json", before_path, after_path)
       assert_equal 2, code
       assert_equal "missing", JSON.parse(out)["status"]
+      assert_empty JSON.parse(out)["warnings"]
     end
 
     code, _, err = run_cli("diff", BATCHED_FIXTURE)
