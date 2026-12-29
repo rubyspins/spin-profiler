@@ -101,7 +101,7 @@ SpinProfiler.assert_no_n_plus_one(sink, threshold: 3) { ... }
 
 - **Privacy**: never records SQL text, bind values, request parameters, headers, cookies, exception text, or raw paths. Route templates and source labels pass a strict allowlist; local capture and export files use `0600` permissions; nothing is sent over the network.
 - **Limitations**: latency checks and `diff` latency deltas are advisory by default because CI timings vary with load; incomplete or truncated captures exit `3` in `check` and `diff` instead of passing silently; Spinel builds use a single lane and do not capture caller locations automatically (pass `SpinProfiler.with_source` for explicit labels).
-- **Compatibility**: runs on CRuby 3.3+ and compiles with Spinel (including the `spin-profiler` CLI binary). Ships RBS signatures in `sig/spin_profiler.rbs` for the portable collector (`require "spin_profiler"`).
+- **Compatibility**: runs on CRuby 3.4+ and compiles with Spinel (including the `spin-profiler` CLI binary). Ships RBS signatures in `sig/spin_profiler.rbs` for the portable collector (`require "spin_profiler"`).
 
 ## Guides
 
