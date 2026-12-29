@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Needs Ruby 3.4 or later. Ruby 3.2 has reached the end of its life, and 3.3 does in March 2027.
+
 ## 0.4.1 (2026-12-29)
 
 - Warn in text and JSON when `diff` has no shared routes to compare. Exit codes stay unchanged for this warning.

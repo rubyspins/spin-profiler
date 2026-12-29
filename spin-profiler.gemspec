@@ -9,7 +9,7 @@ Gem::Specification.new do |spec|
   spec.homepage = "https://github.com/rubyspins/spin-profiler"
   spec.metadata = { "source_code_uri" => spec.homepage,
                    "changelog_uri" => "#{spec.homepage}/blob/main/CHANGELOG.md", "rubygems_mfa_required" => "true" }
-  spec.required_ruby_version = ">= 3.3"
+  spec.required_ruby_version = ">= 3.4"
   spec.files = [
     "README.md", "LICENSE", "CHANGELOG.md",
     "spin.toml", "spin-profiler.rb", "spin_profiler.rb",
