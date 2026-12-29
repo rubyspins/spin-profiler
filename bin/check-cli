@@ -71,6 +71,8 @@ end
 if CAPTURES.length >= 2
   before_cap = CAPTURES.find { |p| p.end_with?("n_plus_one_trace.jsonl") } || CAPTURES[0]
   after_cap = CAPTURES.find { |p| p.end_with?("batched_trace.jsonl") } || CAPTURES[1]
+  damaged = File.read(after_cap) + "\n{broken\n"
+  cases << [["summary", "-"], damaged] << [["check", "-"], damaged] << [["diff", before_cap, "-"], damaged]
   cases << [["diff", before_cap, after_cap], ""]
   cases << [["diff", "--format", "json", "--pretty", before_cap, after_cap], ""]
   cases << [["diff", "--fail-on-query-increase", after_cap, before_cap], ""]

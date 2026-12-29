@@ -358,7 +358,7 @@ module SpinProfiler
         end
       end
 
-      truncated = report.incomplete_count > 0 || report.total_dropped > 0 ||
+      truncated = report.incomplete_count > 0 || report.total_dropped > 0 || report.invalid_records > 0 ||
                   diag.dropped_groups > 0 || diag.dropped_warnings > 0
 
       if report.event_count == 0
@@ -395,6 +395,9 @@ module SpinProfiler
           "event_count" => report.event_count,
           "incomplete_count" => report.incomplete_count,
           "dropped_total" => report.total_dropped,
+          "corrupt_lines" => report.corrupt_lines,
+          "unsupported_lines" => report.unsupported_lines,
+          "orphans" => report.orphans,
           "dropped_groups" => diag.dropped_groups,
           "dropped_warnings" => diag.dropped_warnings,
           "suppressed" => diag.suppressed_count,
@@ -419,6 +422,7 @@ module SpinProfiler
         advisory.each do |a|
           @stdout.puts "[spin-profiler] WARN #{format_diag_hash(a)}"
         end
+        @stdout.puts "[spin-profiler] warning: invalid records=#{report.invalid_records}" if report.invalid_records > 0
         @stdout.puts "[spin-profiler] check: status=#{status} requests=#{report.requests.length} " \
                      "failures=#{failures.length} advisory=#{advisory.length} " \
                      "incomplete=#{report.incomplete_count} dropped=#{report.total_dropped}"

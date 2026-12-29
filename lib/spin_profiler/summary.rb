@@ -134,6 +134,7 @@ module SpinProfiler
         "event_count" => report.event_count,
         "incomplete_count" => report.incomplete_count,
         "dropped_total" => report.total_dropped,
+        "invalid_records" => report.invalid_records,
         "orphans" => report.orphans,
         "corrupt_lines" => report.corrupt_lines,
         "unsupported_lines" => report.unsupported_lines
@@ -174,6 +175,7 @@ module SpinProfiler
 
     def incomplete_count = @totals["incomplete_count"]
     def dropped_total = @totals["dropped_total"]
+    def invalid_records = @totals["invalid_records"]
     def event_count = @totals["event_count"]
 
     def to_h
@@ -236,10 +238,10 @@ module SpinProfiler
     def append_warning(lines)
       incomplete = @totals["incomplete_count"]
       dropped = @totals["dropped_total"]
-      return if incomplete == 0 && dropped == 0
+      return if incomplete == 0 && dropped == 0 && invalid_records == 0
 
       lines << "[spin-profiler] warning: capture has incomplete=#{incomplete} " \
-               "incomplete_requests=#{@totals["incomplete_requests"]} dropped=#{dropped}"
+               "incomplete_requests=#{@totals["incomplete_requests"]} dropped=#{dropped} invalid=#{invalid_records}"
     end
   end
 end

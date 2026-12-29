@@ -157,6 +157,9 @@ module SpinProfiler
       lines << "[spin-profiler] warning: incomplete comparison " \
                "(before: incomplete=#{counts["incomplete_before"]} dropped=#{counts["dropped_before"]}; " \
                "after: incomplete=#{counts["incomplete_after"]} dropped=#{counts["dropped_after"]})"
+      return if diff.before.invalid_records == 0 && diff.after.invalid_records == 0
+
+      lines << "[spin-profiler] warning: invalid records before=#{diff.before.invalid_records} after=#{diff.after.invalid_records}"
     end
   end
 
@@ -209,7 +212,8 @@ module SpinProfiler
 
     def incomplete?
       @before.incomplete_count > 0 || @after.incomplete_count > 0 ||
-        @before.dropped_total > 0 || @after.dropped_total > 0
+        @before.dropped_total > 0 || @after.dropped_total > 0 ||
+        @before.invalid_records > 0 || @after.invalid_records > 0
     end
 
     def evaluate(fail_mode = :advisory, incomplete_mode = :strict)
