@@ -1,6 +1,7 @@
 require "minitest/autorun"
 require "json"
 require "open3"
+require "shellwords"
 require "stringio"
 require "tmpdir"
 require "rbconfig"
@@ -197,6 +198,15 @@ class CLITest < Minitest::Test
       assert_includes out, "status=pass requests=2 failures=0"
       assert_includes out, "improved   GET     /users"
       assert_includes out, "6 -> 2 (-4)"
+      command = out.lines.find { |line| line.start_with?("$ spin-profiler check") }
+      assert_equal "GET /users=5", Shellwords.split(command).last
+
+      original = File.join(dir, "after.jsonl")
+      File.write(original, "keep this capture")
+      rerun, err, status = Open3.capture3(RbConfig.ruby, "-I#{LIB}", script, dir)
+      assert status.success?, err
+      assert_equal "keep this capture", File.read(original)
+      assert_includes rerun, "6 -> 2 (-4)"
     end
   end
 end

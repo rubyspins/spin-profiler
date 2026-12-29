@@ -20,13 +20,13 @@ group :development, :test do
 end
 ```
 
-Run the self-contained walkthrough (requires no database or server):
+Run the walkthrough from your app with Bundler. It simulates the queries and timings without a database or server.
 
 ```sh
-ruby -Ilib examples/quickstart.rb
+bundle exec ruby "$(bundle show spin-profiler)/examples/quickstart.rb"
 ```
 
-It records an N+1 query on `GET /users` into `tmp/quickstart/before.jsonl`, fixes it into `tmp/quickstart/after.jsonl`, and runs the workflow below:
+From a source checkout, run `ruby -Ilib examples/quickstart.rb`. The demo records an N+1 on `GET /users` and the batched fix in `tmp/quickstart/`. If either file exists, it uses a fresh subdirectory. To repeat the steps, use the paths printed by the demo or run these commands from the capture directory.
 
 ```sh
 # 1. Find expensive endpoints

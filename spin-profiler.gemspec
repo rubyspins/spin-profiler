@@ -17,6 +17,7 @@ Gem::Specification.new do |spec|
     "docs/events.md",
     "docs/telemetry-export.md",
     "exe/spin-profiler",
+    "examples/quickstart.rb",
     *Dir.glob("lib/**/*.rb", base: __dir__).sort,
     *Dir.glob("sig/**/*.rbs", base: __dir__).sort
   ]
