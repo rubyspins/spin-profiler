@@ -13,6 +13,7 @@ Gem::Specification.new do |spec|
   spec.files = [
     "README.md", "LICENSE", "CHANGELOG.md",
     "spin.toml", "spin-profiler.rb", "spin_profiler.rb",
+    "docs/ci-and-configuration.md",
     "docs/events.md",
     "docs/telemetry-export.md",
     "exe/spin-profiler",
