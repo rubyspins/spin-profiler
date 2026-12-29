@@ -1,19 +1,76 @@
 # spin-profiler
 
-Local request and query profiler for [Spin Road](https://github.com/rubyspins/spin-road) and [Spinoff](https://github.com/rubyspins/spinoff). It shows each request's phases and queries, finds N+1 queries, and can fail a test or CI run on them. It records no SQL, bind values, request values or raw paths. Runs on CRuby 3.3+ and compiles with Spinel.
+Find expensive endpoints, catch N+1 queries, enforce per-route query budgets, and prevent query regressions in CI for [Spin Road](https://github.com/rubyspins/spin-road) and [Spinoff](https://github.com/rubyspins/spinoff). It also measures native Spinel build size and compile time.
 
-Contract and schema: [docs/events.md](docs/events.md).
+```text
+METHOD  ROUTE    REQUESTS   MEDIAN      P95  MAX QUERIES
+GET     /users          1  10600us  10600us            6
+GET     /health         1     80us     80us            0
+[spin-profiler] summary: routes=2 requests=2 incomplete=0 dropped=0
+```
 
-## Development boot (opt-in)
+## Quickstart
 
-Keep `spin-profiler` in the `development` group only. Production stays off by default; nothing attaches or listens implicitly.
+Keep `spin-profiler` in the `development` and `test` groups only. Nothing attaches implicitly in production.
 
 ```ruby
 # Gemfile
-group :development do
+group :development, :test do
   gem "spin-profiler"
 end
 ```
+
+Run the self-contained walkthrough (requires no database or server):
+
+```sh
+ruby -Ilib examples/quickstart.rb
+```
+
+It records an N+1 query on `GET /users` into `tmp/quickstart/before.jsonl`, fixes it into `tmp/quickstart/after.jsonl`, and runs the workflow below:
+
+```sh
+# 1. Find expensive endpoints
+spin-profiler summary before.jsonl
+
+# 2. Enforce query budgets and detect N+1 loops (fails before the fix)
+spin-profiler check before.jsonl \
+  --max-queries 10 \
+  --route-max-queries 'GET /users=5'
+```
+
+Output before batching the loop:
+
+```text
+[spin-profiler] FAIL query_budget GET /users actual=6 max=5 | Reduce query count to at most 5 for GET /users.
+[spin-profiler] FAIL possible_n_plus_one GET /users stmt=#2 op=select source=app/users.rb:12 count=5 total=10000us max=2000us threshold=3 | Possible N+1 query: batch with WHERE id IN (...), JOIN, or eager loading.
+[spin-profiler] check: status=fail requests=2 failures=2 advisory=0 incomplete=0 dropped=0
+```
+
+After replacing the 5 per-user reads with one batched `WHERE user_id IN (...)` query:
+
+```sh
+# 3. Budgets pass
+spin-profiler check after.jsonl \
+  --max-queries 10 \
+  --route-max-queries 'GET /users=5'
+
+# 4. Measure the improvement
+spin-profiler diff before.jsonl after.jsonl
+
+# 5. Fail CI if any shared route increases max queries per request
+spin-profiler diff before.jsonl after.jsonl --fail-on-query-increase
+```
+
+Output of `diff`:
+
+```text
+STATUS     METHOD  ROUTE    REQUESTS             MEDIAN                P95  MAX QUERIES
+improved   GET     /users     1 -> 1  10600us -> 1500us  10600us -> 1500us  6 -> 2 (-4)
+unchanged  GET     /health    1 -> 1       80us -> 80us       80us -> 80us   0 -> 0 (0)
+[spin-profiler] diff: status=pass compared=2 regressed=0 improved=1 unchanged=1 added=0 missing=0 incomplete=0/0 dropped=0/0
+```
+
+## Attach to your app
 
 Attach explicitly in a development entry point (works with Road alone, Spinoff alone, both, or direct calls):
 
@@ -22,87 +79,32 @@ require "spin_profiler"
 
 sink = SpinProfiler::Collector.new(
   run: "dev",
-  report_io: $stderr,                   # optional live per-request summary
-  capture_path: "tmp/profile.jsonl"     # optional 0600 rotating local capture
+  report_io: $stderr,
+  capture_path: "tmp/profile.jsonl"
 )
 SpinProfiler.attach(sink, road: app, db: db)
 
-# Detach on shutdown (closes open spans as incomplete and closes capture file):
+# On shutdown: closes open spans as incomplete and closes the capture file.
 SpinProfiler.detach(sink, road: app, db: db)
 ```
 
-To disable: omit the dev entry point (or unset `SPIN_PROFILER` as in [examples/dev_boot.rb](examples/dev_boot.rb)). Production builds do not require `spin_profiler`.
-
-For native Spinel builds, select the dev entry point at build time using literal `require "spin_profiler"` (or `require "spin-profiler"`). The Spinel package exposes the portable collector, diagnostics, and assertions without pulling in host-only reporting, CLI, or telemetry export dependencies (see [examples/report_native.rb](examples/report_native.rb) and [test/spin_index.rb](test/spin_index.rb)).
-
-## CLI report and check
-
-```sh
-spin-profiler report tmp/profile.jsonl
-spin-profiler report --format json tmp/profile.jsonl
-spin-profiler check --max-queries 5 tmp/profile.jsonl
-spin-profiler check --format json tmp/profile.jsonl
-spin-profiler export --output tmp/trace.envelope tmp/profile.jsonl
-```
-
-`check` exit codes: `0` pass (timing warnings are advisory by default), `1` deterministic budget/N+1 failure (or `--fail-on-slow` / `--fail-on-repeated-write`), `2` usage/unreadable/missing capture, `3` incomplete or truncated capture (override with `--allow-incomplete`).
-
-Offline telemetry envelope export is opt-in via `require "spin_profiler/telemetry_export"` or `spin-profiler export` (zero runtime dependencies, `0600` local file output, no network delivery; see [docs/telemetry-export.md](docs/telemetry-export.md)).
-
-The command also compiles with Spinel, into a binary that runs without Ruby. CI checks that `report`, `check` and `export` match CRuby on the sample captures. From a checkout:
-
-```sh
-"$SPINEL_ROOT/bin/spinel" --strict-require -I lib exe/spin-profiler -o build/spin-profiler
-```
-
-## Profile a Spinel build (CRuby)
-
-```sh
-spin-profiler build -I lib app.rb
-spin-profiler build --spinel ./bin/spinel --format json --max-c-bytes 1500000 --max-cc-ms 6000 app.rb
-```
-
-Compiles once with `--strict-require --jobs=1 --timing` and never runs the binary. The compiler defaults to `$SPINEL_ROOT/bin/spinel`, then `spinel` on PATH. Repeat `-I` for dependencies and `--rbs` for signatures. The command uses Spinel's `SPINEL_SKIP_BUILD_IF` hook to copy the generated C into a private temporary directory, removed with the binary after measurement.
-
-`analysis_ms` is the time Spinel spent finding types, most of a large program's build. `analysis_fixpoint_ms` and `analysis_renarrow_ms` are its two repeated parts, each with its `_rounds`. Limit it with `--max-analysis-ms`. To see which of the compiler's functions take that time, sample the compiler with the system's profiler (`sample` on macOS, `perf` on Linux).
-
-Compare `c_bytes` (excluding `#line`), `binary_bytes`, `codegen_program_ms` and `cc_total_ms` on the same machine. Counts of built-in wrappers and Method thunks use Spinel's generated function names and can change between revisions. Budgets are optional. Use `--max-binary-bytes` to limit linked size. Exit codes are 0 for success, 1 for exceeded budgets and 2 for usage or measurement errors. Prefer byte limits in shared CI because timings vary with load.
-
-## Performance assertions (opt-in)
+In tests, opt into deterministic block assertions:
 
 ```ruby
 SpinProfiler.assert_queries(sink, max: 3) { ... }
 SpinProfiler.assert_no_n_plus_one(sink, threshold: 3) { ... }
 ```
 
-Disabled (`nil` sink), missing (unattached/detached), and truncated captures raise `SpinProfiler::CaptureError` instead of passing silently. Enable relative project source attribution on CRuby with `capture_source: true` (off by default), or pass explicit labels with `SpinProfiler.with_source("app/file.rb:12") { ... }` on both CRuby and native.
+## Privacy, limitations, and compatibility
 
-## Type signatures
+- **Privacy**: never records SQL text, bind values, request parameters, headers, cookies, exception text, or raw paths. Route templates and source labels pass a strict allowlist; local capture and export files use `0600` permissions; nothing is sent over the network.
+- **Limitations**: latency checks and `diff` latency deltas are advisory by default because CI timings vary with load; incomplete or truncated captures exit `3` in `check` and `diff` instead of passing silently; Spinel builds use a single lane and do not capture caller locations automatically (pass `SpinProfiler.with_source` for explicit labels).
+- **Compatibility**: runs on CRuby 3.3+ and compiles with Spinel (including the `spin-profiler` CLI binary). Ships RBS signatures in `sig/spin_profiler.rbs` for the portable collector (`require "spin_profiler"`).
 
-The gem ships RBS signatures in `sig/spin_profiler.rbs` for the portable collector that
-`require "spin_profiler"` loads: `Sink` and `Collector`, the reports and events,
-diagnostics, `attach`, `detach`, `with_source` and the assertions. The observer
-callbacks take untyped arguments, since the sink sanitizes whatever a host passes. The
-CLI, the report renderer, build profiles and telemetry export have no signatures yet.
-Editors and type checkers that read RBS pick them up from the installed gem, and
-`rbs -I sig validate` checks them.
+## Guides
 
-Spinel can take them too (`--rbs`). It trusts a signature and emits native code from it,
-so pass `--strict-rbs` with it, which refuses a build where the code contradicts or
-silently drops a signature. `bin/check-rbs` builds the native examples that way and
-compares them with CRuby.
+- [Configuration, CI recipes, and troubleshooting](docs/ci-and-configuration.md) — `Collector` options, `check` and `diff` CI gates, exit codes, Spinel `build` profiling, assertions, and common issues.
+- [Profiling contract and schemas](docs/events.md) — observer callbacks, event JSONL schema (`v: 1`), allowlist rules, and report/summary/check/diff JSON schemas.
+- [Offline telemetry export](docs/telemetry-export.md) — opt-in Sentry / `spinel-telemetry` transaction envelope export (`spin-profiler export`).
 
-## Verify
-
-```sh
-bundle exec rake test
-"$SPINEL_ROOT/bin/spin" test
-SPINEL_ROOT="$SPINEL_ROOT" ruby bin/verify-index
-SPINEL_ROOT="$SPINEL_ROOT" bin/check-rbs     # the native examples built with sig/
-SPINEL_ROOT="$SPINEL_ROOT" bin/check-cli     # the spin-profiler command, native and CRuby
-"$SPINEL_ROOT/bin/spinel" --strict-require examples/observer.rb -o build/observer && build/observer
-"$SPINEL_ROOT/bin/spinel" --strict-require -I lib examples/report_native.rb -o build/report_native && build/report_native
-"$SPINEL_ROOT/bin/spinel" --strict-require -I lib examples/diagnostics_native.rb -o build/diagnostics_native && build/diagnostics_native
-```
-
-`rdoc --server` previews the API reference at http://localhost:4000 (RDoc 8.1 or later). The released one is at https://rubyspins.org/api/spin-profiler/.
+API reference: https://rubyspins.org/api/spin-profiler/ (or preview locally with `rdoc --server`).

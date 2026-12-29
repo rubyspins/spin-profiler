@@ -3,6 +3,7 @@
 # The spin-profiler command. It runs on CRuby, and bin/check-cli keeps it compiling with Spinel.
 require "optparse"
 require_relative "report"
+require_relative "diff"
 
 module SpinProfiler
   class CLI
@@ -12,8 +13,13 @@ module SpinProfiler
       Commands:
         report [--format text|json] [--pretty] [--max-bytes N] [PATH]
                                    Report requests from a saved local JSONL capture (or stdin).
+        summary [--format text|json] [--pretty] [--max-bytes N] [PATH]
+                                   Summarize complete requests by HTTP method and route.
         check [options] [PATH]     Check capture against query count budgets and N+1 diagnostics.
                                    Exit codes: 0 pass, 1 budget/N+1 failure, 2 usage/missing, 3 truncated.
+        diff [options] BEFORE AFTER
+                                   Compare two captures by method and route.
+                                   Exit codes: 0 pass, 1 query increase, 2 usage/missing, 3 truncated.
         export [options] [PATH]    Export redacted transaction envelopes offline to a local file or stdout.
                                    Exit codes: 0 ok, 2 usage/missing/write error, 3 incomplete/truncated.
         build [options] FILE       Measure a native Spinel build and check optional size/time budgets.
@@ -22,6 +28,38 @@ module SpinProfiler
     TEXT
 
     def self.run(argv, stdout: $stdout, stderr: $stderr, stdin: $stdin) = new(stdout:, stderr:, stdin:).run(argv.dup)
+
+    def self.parse_route_max_queries(specs)
+      budgets = {}
+      specs.each do |spec|
+        parsed = parse_route_budget(spec)
+        return [nil, "invalid --route-max-queries '#{spec}' (expected 'METHOD ROUTE=N' with N >= 0)"] unless parsed
+
+        budgets[parsed[0]] = parsed[1]
+      end
+      [budgets, nil]
+    end
+
+    def self.parse_route_budget(spec)
+      return nil unless spec.is_a?(String)
+
+      eq_idx = spec.rindex("=")
+      return nil if eq_idx.nil?
+
+      lhs = spec[0, eq_idx].strip
+      rhs = spec[(eq_idx + 1)..]
+      return nil unless rhs && /\A\d+\z/.match?(rhs)
+
+      parts = lhs.split
+      return nil unless parts.length == 2
+
+      method = parts[0]
+      route = parts[1]
+      return nil unless METHODS.include?(method) || method == "OTHER"
+      return nil if route.empty? || Sanitize.route_ok(route) != route
+
+      ["#{method} #{route}", rhs.to_i]
+    end
 
     def initialize(stdout: $stdout, stderr: $stderr, stdin: $stdin)
       @stdout = stdout
@@ -43,8 +81,12 @@ module SpinProfiler
         BuildProfile.run(argv, @stdout, @stderr)
       when "report"
         run_report(argv)
+      when "summary"
+        run_summary(argv)
       when "check"
         run_check(argv)
+      when "diff"
+        run_diff(argv)
       when "export"
         run_export(argv)
       else
@@ -116,11 +158,77 @@ module SpinProfiler
       2
     end
 
+    def run_summary(argv)
+      format = "text"
+      pretty = false
+      max_bytes = nil
+
+      parser = OptionParser.new do |o|
+        o.banner = "Usage: spin-profiler summary [--format text|json] [--pretty] [--max-bytes N] [PATH]"
+        o.on("-f", "--format FORMAT", "Output format: text or json (default: text)") { |v| format = v }
+        o.on("--pretty", "Pretty-print JSON output") { pretty = true }
+        o.on("--max-bytes N", Integer, "Maximum capture bytes to read") { |v| max_bytes = v }
+        o.on("-h", "--help", "Show help") do
+          @stdout.puts o
+          return 0
+        end
+      end
+
+      begin
+        parser.parse!(argv)
+      rescue OptionParser::ParseError => e
+        @stderr.puts "spin-profiler: #{e.message}"
+        return 2
+      end
+
+      unless format == "text" || format == "json"
+        @stderr.puts "spin-profiler: unsupported format '#{format}' (expected text or json)"
+        return 2
+      end
+
+      if max_bytes && max_bytes <= 0
+        @stderr.puts "spin-profiler: --max-bytes must be positive"
+        return 2
+      end
+
+      if argv.length > 1
+        @stderr.puts "spin-profiler: expected at most one capture file path"
+        return 2
+      end
+
+      report = read_capture(argv[0], max_bytes)
+      return 2 unless report
+
+      summary = report.route_summary
+      if format == "json"
+        @stdout.puts(pretty ? summary.to_pretty_json : summary.to_json)
+      else
+        @stdout.print summary.to_text
+      end
+      0
+    rescue SystemCallError, IOError => e
+      @stderr.puts "spin-profiler: cannot read capture: #{e.message}"
+      2
+    end
+
+    def read_capture(path, max_bytes)
+      if path.nil? || path == "-"
+        if path.nil? && @stdin.tty?
+          @stderr.puts "spin-profiler: pass a capture file path or pipe JSONL on stdin"
+          return nil
+        end
+        Report.from_io(@stdin, max_bytes:)
+      else
+        Report.from_file(path, max_bytes:)
+      end
+    end
+
     def run_check(argv)
       format = "text"
       pretty = false
       max_bytes = nil
       max_queries = nil
+      route_budget_specs = []
       n_plus_one = DEFAULT_N_PLUS_ONE_THRESHOLD
       repeated_write = DEFAULT_REPEATED_WRITE_THRESHOLD
       slow_query_us = DEFAULT_SLOW_QUERY_US
@@ -136,6 +244,9 @@ module SpinProfiler
         o.on("--pretty", "Pretty-print JSON output") { pretty = true }
         o.on("--max-bytes N", Integer, "Maximum capture bytes to read") { |v| max_bytes = v }
         o.on("--max-queries N", Integer, "Max non-transaction queries per request (deterministic CI budget)") { |v| max_queries = v }
+        o.on("--route-max-queries SPEC", "Per-route query limit 'METHOD ROUTE=N' (repeatable)") do |v|
+          route_budget_specs << v
+        end
         o.on("--n-plus-one N", Integer, "Repeated read threshold per request (default: 3, 0 disables)") { |v| n_plus_one = v }
         o.on("--repeated-write N", Integer, "Repeated write threshold per request (default: 3, 0 disables)") { |v| repeated_write = v }
         o.on("--slow-query-us US", Integer, "Slow query advisory threshold in microseconds (default: 50000, 0 disables)") { |v| slow_query_us = v }
@@ -173,6 +284,12 @@ module SpinProfiler
         return 2
       end
 
+      route_max_queries, budget_error = CLI.parse_route_max_queries(route_budget_specs)
+      if budget_error
+        @stderr.puts "spin-profiler: #{budget_error}"
+        return 2
+      end
+
       if n_plus_one < 0 || repeated_write < 0 || slow_query_us < 0 || min_samples < 1
         @stderr.puts "spin-profiler: thresholds must be non-negative and --min-samples >= 1"
         return 2
@@ -205,10 +322,14 @@ module SpinProfiler
       failures = []
       advisory = []
 
-      if max_queries
+      if max_queries || !route_max_queries.empty?
         report.requests.each do |req|
-          actual = req.query_samples.count { |q| !q.tx_control? }
-          next unless actual > max_queries
+          key = "#{req.method} #{req.route}"
+          limit = route_max_queries.key?(key) ? route_max_queries[key] : max_queries
+          next if limit.nil?
+
+          actual = req.app_query_count
+          next unless actual > limit
 
           failures << {
             "kind" => "query_budget",
@@ -216,8 +337,8 @@ module SpinProfiler
             "method" => req.method,
             "request_span" => req.span,
             "actual" => actual,
-            "max" => max_queries,
-            "advice" => "Reduce query count to at most #{max_queries} for #{req.method} #{req.route}."
+            "max" => limit,
+            "advice" => "Reduce query count to at most #{limit} for #{req.method} #{req.route}."
           }
         end
       end
@@ -261,6 +382,7 @@ module SpinProfiler
         "exit_code" => exit_code,
         "thresholds" => {
           "max_queries" => max_queries,
+          "route_max_queries" => route_max_queries,
           "n_plus_one" => n_plus_one,
           "repeated_write" => repeated_write,
           "slow_query_us" => slow_query_us,
@@ -314,6 +436,78 @@ module SpinProfiler
       "#{h["kind"]} #{h["method"]} #{h["route"]} stmt=#{stmt} op=#{h["operation"]} " \
       "source=#{h["source"]} count=#{h["count"]}#{fail_part} total=#{h["total_us"]}us " \
       "max=#{h["max_us"]}us threshold=#{thresh_unit} | #{h["advice"]}"
+    end
+
+    def run_diff(argv)
+      opts = parse_diff_options(argv)
+      return opts if opts.is_a?(Integer)
+
+      return 2 unless valid_diff_args?(argv, opts)
+
+      before_report = read_capture(argv[0], opts[:max_bytes])
+      after_report = read_capture(argv[1], opts[:max_bytes])
+      return 2 unless before_report && after_report
+
+      emit_diff(CaptureDiff.from_reports(before_report, after_report), opts)
+    rescue SystemCallError, IOError => e
+      @stderr.puts "spin-profiler: cannot read capture: #{e.message}"
+      2
+    end
+
+    def parse_diff_options(argv)
+      opts = { format: "text", pretty: false, max_bytes: nil, fail_mode: :advisory, incomplete_mode: :strict }
+      parser = OptionParser.new do |o|
+        o.banner = "Usage: spin-profiler diff [options] BEFORE AFTER"
+        o.on("-f", "--format FORMAT", "Output format: text or json (default: text)") { |v| opts[:format] = v }
+        o.on("--pretty", "Pretty-print JSON output") { opts[:pretty] = true }
+        o.on("--max-bytes N", Integer, "Maximum capture bytes to read per file") { |v| opts[:max_bytes] = v }
+        o.on("--fail-on-query-increase", "Exit 1 if max queries per request increases on a shared route") do
+          opts[:fail_mode] = :fail_on_query_increase
+        end
+        o.on("--allow-incomplete", "Do not exit 3 on incomplete or truncated captures") do
+          opts[:incomplete_mode] = :allow_incomplete
+        end
+        o.on("-h", "--help", "Show help") do
+          @stdout.puts o
+          return 0
+        end
+      end
+      parser.parse!(argv)
+      opts
+    rescue OptionParser::ParseError => e
+      @stderr.puts "spin-profiler: #{e.message}"
+      2
+    end
+
+    def valid_diff_args?(argv, opts)
+      unless opts[:format] == "text" || opts[:format] == "json"
+        @stderr.puts "spin-profiler: unsupported format '#{opts[:format]}' (expected text or json)"
+        return false
+      end
+      if opts[:max_bytes] && opts[:max_bytes] <= 0
+        @stderr.puts "spin-profiler: --max-bytes must be positive"
+        return false
+      end
+      if argv.length != 2
+        @stderr.puts "spin-profiler: expected BEFORE and AFTER capture paths"
+        return false
+      end
+      if argv[0] == "-" && argv[1] == "-"
+        @stderr.puts "spin-profiler: cannot read both BEFORE and AFTER from stdin"
+        return false
+      end
+      true
+    end
+
+    def emit_diff(diff, opts)
+      outcome = diff.evaluate(opts[:fail_mode], opts[:incomplete_mode])
+      if opts[:format] == "json"
+        payload = diff.payload_for(outcome)
+        @stdout.puts(opts[:pretty] ? JSON.pretty_generate(payload) : JSON.generate(payload))
+      else
+        @stdout.print diff.to_text(outcome)
+      end
+      outcome[:exit_code]
     end
 
     def run_export(argv)

@@ -18,6 +18,16 @@ module SpinProfiler
 
   # One completed query observation attached to a request or assertion scope.
   class QuerySample
+    def self.app_count(samples)
+      count = 0
+      i = 0
+      while i < samples.length
+        count += 1 unless samples[i].tx_control?
+        i += 1
+      end
+      count
+    end
+
     attr_reader :statement, :operation, :source, :dur, :outcome, :rows
 
     def initialize(statement, operation, source, dur, outcome, rows = -1)

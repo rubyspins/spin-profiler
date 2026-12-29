@@ -511,6 +511,116 @@ class DiagnosticsTest < Minitest::Test
     assert_equal "pass", JSON.parse(out_ok)["status"]
   end
 
+  def test_shared_app_query_count_excludes_transaction_controls
+    assert_equal 0, SpinProfiler::QuerySample.app_count([])
+
+    samples = [
+      SpinProfiler::QuerySample.new(90, "begin", "", 10, "ok"),
+      SpinProfiler::QuerySample.new(1, "select", "app/a.rb:1", 20, "ok"),
+      SpinProfiler::QuerySample.new(91, "savepoint", "", 10, "ok"),
+      SpinProfiler::QuerySample.new(2, "insert", "app/a.rb:2", 30, "ok"),
+      SpinProfiler::QuerySample.new(3, "update", "app/a.rb:3", 30, "ok"),
+      SpinProfiler::QuerySample.new(4, "delete", "app/a.rb:4", 30, "ok"),
+      SpinProfiler::QuerySample.new(92, "rollback", "", 10, "ok"),
+      SpinProfiler::QuerySample.new(93, "commit", "", 10, "ok")
+    ]
+    assert_equal 4, SpinProfiler::QuerySample.app_count(samples)
+
+    rep = SpinProfiler::Report.from_file(N_PLUS_ONE_FIXTURE)
+    bulk = rep.requests.find { |r| r.route == "/workshops/bulk" }
+    assert_equal 6, bulk.query_count
+    assert_equal 4, bulk.app_query_count
+  end
+
+  def test_cli_check_route_max_queries_overrides_and_validation
+    # In N_PLUS_ONE_FIXTURE:
+    # GET /workshops => 6 queries, GET /workshops/slow => 1, POST /workshops/bulk => 4 (tx controls excluded)
+
+    # 1. Exact route override looser than global passes at equality (6 == 6), while fallback checks others
+    code, out, err = run_cli(
+      "check", "--format", "json", "--n-plus-one", "0",
+      "--max-queries", "4",
+      "--route-max-queries", "GET /workshops=6",
+      N_PLUS_ONE_FIXTURE
+    )
+    assert_equal 0, code, err
+    doc = JSON.parse(out)
+    assert_equal "pass", doc["status"]
+    assert_equal({ "GET /workshops" => 6 }, doc["thresholds"]["route_max_queries"])
+
+    # 2. Global fallback catches unmatched route while override allows /workshops
+    code, out, err = run_cli(
+      "check", "--format", "json", "--n-plus-one", "0",
+      "--max-queries", "3",
+      "--route-max-queries", "GET /workshops=6",
+      N_PLUS_ONE_FIXTURE
+    )
+    assert_equal 1, code, err
+    fails = JSON.parse(out)["failures"]
+    assert_equal 1, fails.length
+    assert_equal "POST", fails[0]["method"]
+    assert_equal "/workshops/bulk", fails[0]["route"]
+    assert_equal 4, fails[0]["actual"]
+    assert_equal 3, fails[0]["max"]
+
+    # 3. Stricter per-route override without global limit only checks matching method + route
+    code, out, err = run_cli(
+      "check", "--format", "json", "--n-plus-one", "0",
+      "--route-max-queries", "GET /workshops=5",
+      "--route-max-queries", "GET /workshops/bulk=0", # wrong method (fixture is POST) -> does not match
+      N_PLUS_ONE_FIXTURE
+    )
+    assert_equal 1, code, err
+    fails = JSON.parse(out)["failures"]
+    assert_equal 1, fails.length
+    assert_equal "/workshops", fails[0]["route"]
+    assert_equal 5, fails[0]["max"]
+
+    # 4. Zero budget passes when 0 queries ran (including tx-control-only) and fails on 1 query
+    zero_jsonl = <<~JSONL
+      {"v":1,"kind":"request.start","run":"z","pid":1,"lane":1,"span":1,"parent":0,"t":10,"method":"GET","route":"/health"}
+      {"v":1,"kind":"request.finish","run":"z","pid":1,"lane":1,"span":1,"parent":0,"t":20,"dur":10,"method":"GET","route":"/health","status":200,"outcome":"ok"}
+    JSONL
+    code, _, err = run_cli("check", "--route-max-queries", "GET /health=0", "-", stdin: zero_jsonl)
+    assert_equal 0, code, err
+
+    code, out, = run_cli(
+      "check", "--format", "json", "--n-plus-one", "0",
+      "--route-max-queries", "GET /workshops/slow=0",
+      N_PLUS_ONE_FIXTURE
+    )
+    assert_equal 1, code
+    assert_equal 0, JSON.parse(out)["failures"][0]["max"]
+    assert_equal 1, JSON.parse(out)["failures"][0]["actual"]
+
+    # 5. Repeatable override for same route: last wins
+    code, _, err = run_cli(
+      "check", "--n-plus-one", "0",
+      "--route-max-queries", "GET /workshops=2",
+      "--route-max-queries", "GET /workshops=6",
+      N_PLUS_ONE_FIXTURE
+    )
+    assert_equal 0, code, err
+
+    # 6. Invalid --route-max-queries inputs all exit 2
+    [
+      "GET /users",
+      "GET /users=",
+      "GET /users=-1",
+      "GET /users=abc",
+      "GET /users=1.5",
+      "/users=5",
+      "GET=5",
+      "GET /users /extra=5",
+      "NOPE /users=5",
+      "GET /users?a=1=5"
+    ].each do |bad|
+      code, _, err = run_cli("check", "--route-max-queries", bad, BATCHED_FIXTURE)
+      assert_equal 2, code, "expected exit 2 for #{bad.inspect}"
+      assert_includes err, "invalid --route-max-queries"
+    end
+  end
+
   def test_installed_executable_check_subprocess
     out, err, status = Open3.capture3(RbConfig.ruby, "-I#{LIB}", EXE, "check", "--max-queries", "3", BATCHED_FIXTURE)
     assert status.success?, err

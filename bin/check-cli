@@ -57,13 +57,23 @@ def first_difference(ruby, native)
 end
 
 cases = [[], %w[help], %w[version], %w[bogus], %w[report --bogus], %w[report missing.jsonl], %w[export --summary-json],
-         %w[report --help], %w[check --help], %w[export --help], %w[build --help]].map { |args| [args, ""] }
+         ["check", "--route-max-queries", "bad"], %w[diff],
+         %w[report --help], %w[summary --help], %w[check --help], %w[diff --help], %w[export --help], %w[build --help]].map { |args| [args, ""] }
 CAPTURES.each do |path|
   cases << [["report", path], ""] << [["report", "--format", "json", "--pretty", path], ""]
+  cases << [["summary", path], ""] << [["summary", "--format", "json", "--pretty", path], ""]
   cases << [["check", path], ""] << [["check", "--format", "json", path], ""]
+  cases << [["check", "--format", "json", "--max-queries", "5", "--route-max-queries", "GET /workshops=6", path], ""]
   cases << [["export", path], ""] << [["export", "-o", "out.jsonl", path], ""]
   cases << [["export", "-o", "out.jsonl", "--summary-json", path], ""]
   cases << [["report"], File.read(path)] << [["report", "--max-bytes", "100", path], ""]
+end
+if CAPTURES.length >= 2
+  before_cap = CAPTURES.find { |p| p.end_with?("n_plus_one_trace.jsonl") } || CAPTURES[0]
+  after_cap = CAPTURES.find { |p| p.end_with?("batched_trace.jsonl") } || CAPTURES[1]
+  cases << [["diff", before_cap, after_cap], ""]
+  cases << [["diff", "--format", "json", "--pretty", before_cap, after_cap], ""]
+  cases << [["diff", "--fail-on-query-increase", after_cap, before_cap], ""]
 end
 
 FileUtils.mkdir_p(File.dirname(NATIVE))

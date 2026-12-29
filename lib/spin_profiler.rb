@@ -68,7 +68,7 @@ module SpinProfiler
   rescue StandardError
     ""
   end
-  VERSION = "0.3.1"
+  VERSION = "0.4.0"
   SCHEMA = 1
   REPORT_VERSION = 1
 
@@ -444,6 +444,8 @@ module SpinProfiler
     end
 
     def incomplete? = @incomplete
+
+    def app_query_count = QuerySample.app_count(@query_samples)
 
     def to_line(dropped_events = 0)
       st = @status > 0 ? @status.to_s : "-"

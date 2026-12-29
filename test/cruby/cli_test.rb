@@ -159,4 +159,17 @@ class CLITest < Minitest::Test
     assert_equal 1, doc["report_version"]
     assert_equal 3, doc["summary"]["request_count"]
   end
+
+  def test_quickstart_example_runs_end_to_end
+    script = File.expand_path("../../examples/quickstart.rb", __dir__)
+    Dir.mktmpdir("spin-profiler-quickstart-") do |dir|
+      out, err, status = Open3.capture3(RbConfig.ruby, "-I#{LIB}", script, dir)
+      assert status.success?, err
+      assert_includes out, "FAIL query_budget GET /users actual=6 max=5"
+      assert_includes out, "FAIL possible_n_plus_one GET /users"
+      assert_includes out, "status=pass requests=2 failures=0"
+      assert_includes out, "improved   GET     /users"
+      assert_includes out, "6 -> 2 (-4)"
+    end
+  end
 end
