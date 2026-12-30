@@ -72,3 +72,38 @@ puts "post_cleanup=#{SpinProfiler.assert_queries(sink, max: 1) do
   db.query(1, "select", "hit", 1) {}
   "clean"
 end}"
+
+# 4. Query growth assertion: batched 2/2/2 passes, N+1 2/5/11 fails, mixin works natively.
+growth_val = SpinProfiler.assert_query_growth(sink, sizes: [1, 4, 10]) do |n|
+  road.request("GET", "/workshops/batched", 200) do
+    db.query(1, "select", "hit", n) {}
+    db.query(3, "select", "hit", n) {}
+  end
+  "size-#{n}"
+end
+
+growth_fail = begin
+  SpinProfiler.assert_query_growth(sink, sizes: [1, 4, 10]) do |n|
+    road.request("GET", "/workshops", 200) do
+      db.query(1, "select", "hit", n) {}
+      n.times { db.query(2, "select", "hit", 1) {} }
+    end
+  end
+  "passed"
+rescue SpinProfiler::AssertionError => e
+  "#{e.status}:#{e.result["counts"].join("/")}"
+end
+
+class NativeGrowthHarness
+  include SpinProfiler::Assertions
+
+  def initialize(sink) = @profiler_sink = sink
+  attr_reader :profiler_sink
+end
+
+mixin_val = NativeGrowthHarness.new(sink).assert_query_growth(sizes: [1, 5]) do |n|
+  db.query(1, "select", "hit", n) {}
+  "mixin-#{n}"
+end
+
+puts "growth=#{growth_val} fail=#{growth_fail} mixin=#{mixin_val}"

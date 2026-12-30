@@ -79,6 +79,34 @@ end
 
 puts "assertions: ok=#{ok_val} n_plus_one=#{n_plus_one_status}"
 
+growth_ok = SpinProfiler.assert_query_growth(sink, sizes: [1, 5]) do |n|
+  sink.request_start("GET", "/items")
+  sink.query_start(10, "select", "hit", "app/items.rb:8")
+  sink.query_finish(n, "ok")
+  sink.query_start(12, "select", "hit", "app/items.rb:12")
+  sink.query_finish(n, "ok")
+  sink.request_finish(200, "ok")
+  "n#{n}"
+end
+
+growth_fail = begin
+  SpinProfiler.assert_query_growth(sink, sizes: [1, 5]) do |n|
+    sink.request_start("GET", "/items")
+    sink.query_start(10, "select", "hit", "app/items.rb:8")
+    sink.query_finish(n, "ok")
+    n.times do
+      sink.query_start(11, "select", "hit", "app/items.rb:15")
+      sink.query_finish(1, "ok")
+    end
+    sink.request_finish(200, "ok")
+  end
+  "passed"
+rescue SpinProfiler::AssertionError => e
+  e.status
+end
+
+puts "growth: ok=#{growth_ok} fail=#{growth_fail}"
+
 # 3. Bounded rings, route/statement caps, and bounded JSONL export.
 bounded = SpinProfiler::Collector.new(
   clock: FixedClock.new,

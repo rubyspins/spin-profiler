@@ -491,6 +491,183 @@ class DiagnosticsTest < Minitest::Test
     assert_equal :inner_ok, val
   end
 
+  def test_assert_query_growth_pass_fail_intermediate_decreases_allowance_and_controls
+    road = MiniRoad.new
+    db = MiniDb.new
+    sink = SpinProfiler::Collector.new(clock: StepClock.new(100), run: "growth", pid: 1)
+    SpinProfiler.attach(sink, road:, db:)
+
+    # 1. Batched 2/2/2 passes and returns final block value; block runs once per size in ascending order.
+    seen_sizes = []
+    val = SpinProfiler.assert_query_growth(sink, sizes: [1, 10, 100]) do |n|
+      seen_sizes << n
+      road.request("GET", "/users", 200) do
+        db.query(90, "begin", "unknown", -1) {}
+        db.query(1, "select", "hit", n) {}
+        db.query(2, "select", "hit", n) {}
+        db.query(91, "commit", "unknown", -1) {}
+      end
+      "done-#{n}"
+    end
+    assert_equal [1, 10, 100], seen_sizes
+    assert_equal "done-100", val
+
+    # 2. N+1 loop 2/11/101 fails with complete series and offending sizes.
+    err = assert_raises(SpinProfiler::AssertionError) do
+      SpinProfiler.assert_query_growth(sink, sizes: [1, 10, 100]) do |n|
+        road.request("GET", "/users", 200) do
+          db.query(1, "select", "hit", n) {}
+          n.times { db.query(2, "select", "hit", 1) {} }
+        end
+      end
+    end
+    assert_equal "fail", err.status
+    assert_equal "assert_query_growth", err.result["check"]
+    assert_equal [1, 10, 100], err.result["sizes"]
+    assert_equal [2, 11, 101], err.result["counts"]
+    assert_equal 2, err.result["baseline"]
+    assert_equal 0, err.result["max_increase"]
+    assert_equal 2, err.result["limit"]
+    assert_equal [10, 100], err.result["offending_sizes"]
+
+    # 3. Intermediate spike 2/8/2 collects full series and catches offending intermediate size [10].
+    spike_err = assert_raises(SpinProfiler::AssertionError) do
+      SpinProfiler.assert_query_growth(sink, sizes: [1, 10, 100]) do |n|
+        count = n == 10 ? 8 : 2
+        count.times { db.query(1, "select", "hit", 1) {} }
+      end
+    end
+    assert_equal [2, 8, 2], spike_err.result["counts"]
+    assert_equal [10], spike_err.result["offending_sizes"]
+
+    # 4. Decreases (5/3/2) pass; equality at allowance (2/4/4, max_increase: 2) passes; 2/4/5 fails.
+    SpinProfiler.assert_query_growth(sink, sizes: [1, 10, 100]) do |n|
+      count = { 1 => 5, 10 => 3, 100 => 2 }.fetch(n)
+      count.times { db.query(1, "select", "hit", 1) {} }
+    end
+
+    SpinProfiler.assert_query_growth(sink, sizes: [1, 10, 100], max_increase: 2) do |n|
+      count = n == 1 ? 2 : 4
+      count.times { db.query(1, "select", "hit", 1) {} }
+    end
+
+    over_err = assert_raises(SpinProfiler::AssertionError) do
+      SpinProfiler.assert_query_growth(sink, sizes: [1, 10, 100], max_increase: 2) do |n|
+        count = { 1 => 2, 10 => 4, 100 => 5 }.fetch(n)
+        count.times { db.query(1, "select", "hit", 1) {} }
+      end
+    end
+    assert_equal [100], over_err.result["offending_sizes"]
+
+    # 5. Completed zero-query request is valid (0/0/0), and standalone + request queries count once each.
+    zero_val = SpinProfiler.assert_query_growth(sink, sizes: [1, 10]) do |_n|
+      road.request("GET", "/health", 200) {}
+      :zero_ok
+    end
+    assert_equal :zero_ok, zero_val
+
+    SpinProfiler.assert_query_growth(sink, sizes: [1, 10]) do |_n|
+      db.query(1, "select", "hit", 1) {}
+      road.request("GET", "/mix", 200) { db.query(2, "select", "hit", 1) {} }
+    end
+
+    # 6. Exception propagates unchanged, cleans up scope, and an immediate second assertion passes.
+    assert_raises(RuntimeError) do
+      SpinProfiler.assert_query_growth(sink, sizes: [1, 10]) do |n|
+        db.query(1, "select", "hit", 1) {}
+        raise "boom at #{n}" if n == 10
+      end
+    end
+    rec_val = SpinProfiler.assert_query_growth(sink, sizes: [1, 10]) do |_n|
+      db.query(1, "select", "hit", 1) {}
+      :recovered
+    end
+    assert_equal :recovered, rec_val
+
+    # 7. Mixin helper works with profiler_sink and explicit sink:.
+    harness = MixinHarness.new
+    harness.profiler_sink = sink
+    mix_val = harness.assert_query_growth(sizes: [1, 5]) do |_n|
+      db.query(1, "select", "hit", 1) {}
+      :mix_ok
+    end
+    assert_equal :mix_ok, mix_val
+  end
+
+  def test_assert_query_growth_validates_options_before_yielding_and_enforces_capture_integrity
+    sink = SpinProfiler::Collector.new(clock: StepClock.new(10), run: "gval", pid: 1)
+    sink.mark_attached
+
+    # Invalid options raise ArgumentError without ever yielding.
+    [
+      [[], 0],
+      [[1], 0],
+      [[1, 1], 0],
+      [[10, 5], 0],
+      [[0, 5], 0],
+      [[-1, 5], 0],
+      [[1, 2.5], 0],
+      ["1,10", 0],
+      [[1, 10], -1],
+      [[1, 10], 1.5],
+      [[1, 10], "0"]
+    ].each do |sizes, max_increase|
+      yielded = false
+      assert_raises(ArgumentError, "expected ArgumentError for sizes=#{sizes.inspect}, max_increase=#{max_increase.inspect}") do
+        SpinProfiler.assert_query_growth(sink, sizes:, max_increase:) { yielded = true }
+      end
+      refute yielded
+    end
+
+    assert_raises(ArgumentError) { SpinProfiler.assert_query_growth(sink, sizes: [1, 10]) }
+
+    # Disabled (nil sink) raises CaptureError without yielding.
+    yielded = false
+    e_dis = assert_raises(SpinProfiler::CaptureError) do
+      SpinProfiler.assert_query_growth(nil, sizes: [1, 10]) { yielded = true }
+    end
+    assert_equal "disabled", e_dis.status
+    refute yielded
+
+    # No measurements (attached sink, empty block) raises CaptureError("missing").
+    e_empty = assert_raises(SpinProfiler::CaptureError) do
+      SpinProfiler.assert_query_growth(sink, sizes: [1, 10]) { |n| n }
+    end
+    assert_equal "missing", e_empty.status
+
+    # Detached sink raises CaptureError("missing").
+    detached = SpinProfiler::Collector.new(clock: StepClock.new(10), run: "gdet", pid: 1)
+    detached.mark_attached
+    detached.mark_detached
+    e_det = assert_raises(SpinProfiler::CaptureError) do
+      SpinProfiler.assert_query_growth(detached, sizes: [1, 10]) do |_n|
+        detached.query_start(1, "select", "hit", "")
+        detached.query_finish(1, "ok")
+      end
+    end
+    assert_equal "missing", e_det.status
+
+    # Incomplete span inside measurement raises CaptureError("truncated").
+    e_inc = assert_raises(SpinProfiler::CaptureError) do
+      SpinProfiler.assert_query_growth(sink, sizes: [1, 10]) { |_n| sink.query_start(1, "select", "hit", "") }
+    end
+    assert_equal "truncated", e_inc.status
+    sink.close_open
+
+    # Dropped events during measurement raises CaptureError("truncated").
+    tiny = SpinProfiler::Collector.new(clock: StepClock.new(10), run: "gtiny", pid: 1, capacity: 2)
+    tiny.mark_attached
+    e_drop = assert_raises(SpinProfiler::CaptureError) do
+      SpinProfiler.assert_query_growth(tiny, sizes: [1, 10]) do |_n|
+        2.times do
+          tiny.query_start(1, "select", "hit", "")
+          tiny.query_finish(1, "ok")
+        end
+      end
+    end
+    assert_equal "truncated", e_drop.status
+  end
+
   def test_assertions_isolate_concurrent_threads
     sink = SpinProfiler::Collector.new(run: "thr", pid: 1)
     sink.mark_attached
