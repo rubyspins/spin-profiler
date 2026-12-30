@@ -19,12 +19,15 @@ module SpinProfiler
 
   # Active per-lane assertion capture window.
   class ScopeCapture
-    attr_reader :queries, :requests, :standalone_queries, :events_seen
-    attr_accessor :dropped_events, :dropped_spans, :incomplete
+    attr_reader :queries, :requests, :standalone_queries, :events_seen,
+      :start_dropped_events, :start_dropped_spans, :start_next_span
+    attr_accessor :dropped_events, :dropped_spans, :incomplete, :start_orphans
 
-    def initialize(start_dropped_events, start_dropped_spans)
+    def initialize(start_dropped_events, start_dropped_spans, start_next_span = 0)
       @start_dropped_events = start_dropped_events
       @start_dropped_spans = start_dropped_spans
+      @start_next_span = start_next_span
+      @start_orphans = 0
       @queries = []
       @requests = []
       @standalone_queries = []
@@ -33,9 +36,6 @@ module SpinProfiler
       @dropped_spans = 0
       @incomplete = false
     end
-
-    attr_reader :start_dropped_events
-    attr_reader :start_dropped_spans
 
     def record_event = @events_seen += 1
 

@@ -997,7 +997,8 @@ module SpinProfiler
       scope = nil
       sync do
         ln = lane
-        scope = ScopeCapture.new(@event_ring.dropped, @dropped_spans)
+        scope = ScopeCapture.new(@event_ring.dropped, @dropped_spans, ln.next_span)
+        scope.start_orphans = @orphans
         ln.scopes << scope
       end
       scope
@@ -1017,6 +1018,7 @@ module SpinProfiler
         end
         scope.dropped_events = @event_ring.dropped - scope.start_dropped_events
         scope.dropped_spans = @dropped_spans - scope.start_dropped_spans
+        scope.incomplete = true if @orphans > scope.start_orphans || unclosed_scope_spans?(ln, scope)
       end
       scope
     end
@@ -1451,6 +1453,28 @@ module SpinProfiler
       end
     end
 
+    def notify_scopes_span_close(ln, span_id)
+      return if ln.scopes.empty?
+
+      i = 0
+      while i < ln.scopes.length
+        sc = ln.scopes[i]
+        sc.incomplete = true if span_id < sc.start_next_span
+        i += 1
+      end
+    end
+
+    def unclosed_scope_spans?(ln, scope)
+      i = 0
+      while i < ln.stack.length
+        frame = ln.stack[i]
+        return true if !frame.dropped && frame.span >= scope.start_next_span
+
+        i += 1
+      end
+      false
+    end
+
     def cap_route(route)
       return route if route == "(unmatched)" || route == "(other)" || route == "(redacted)"
       return route if @known_routes[route]
@@ -1560,6 +1584,7 @@ module SpinProfiler
             e.dur = dur
             store_event(e)
             notify_scopes_event(ln)
+            notify_scopes_span_close(ln, o.span)
             single_ev = e
 
             if o.kind == "request"
@@ -1654,6 +1679,7 @@ module SpinProfiler
       e.dur = dur
       store_event(e)
       notify_scopes_event(ln)
+      notify_scopes_span_close(ln, o.span)
       notify_scopes_incomplete(ln) if outcome == "incomplete"
       events_out << e
 

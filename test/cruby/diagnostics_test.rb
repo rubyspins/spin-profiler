@@ -434,6 +434,63 @@ class DiagnosticsTest < Minitest::Test
     assert_equal "truncated", e_span.status
   end
 
+  def test_assertion_scopes_catch_partial_standalone_straddling_and_orphan_spans_while_allowing_nesting
+    # 1. Unclosed standalone query inside scope raises CaptureError("truncated")
+    s1 = SpinProfiler::Collector.new(clock: StepClock.new(10), run: "partial-q", pid: 1)
+    s1.mark_attached
+    err_q = assert_raises(SpinProfiler::CaptureError) do
+      SpinProfiler.assert_queries(s1, max: 5) { s1.query_start(1, "select", "hit", "") }
+    end
+    assert_equal "truncated", err_q.status
+    s1.close_open
+
+    # 2. Unclosed standalone transaction inside scope raises CaptureError("truncated")
+    s2 = SpinProfiler::Collector.new(clock: StepClock.new(10), run: "partial-tx", pid: 1)
+    s2.mark_attached
+    err_tx = assert_raises(SpinProfiler::CaptureError) do
+      SpinProfiler.assert_queries(s2, max: 5) do
+        s2.transaction_start(1, "")
+        s2.query_start(1, "select", "hit", "")
+        s2.query_finish(1, "ok")
+      end
+    end
+    assert_equal "truncated", err_tx.status
+    s2.close_open
+
+    # 3. Span started before scope and finished inside scope raises CaptureError("truncated")
+    s3 = SpinProfiler::Collector.new(clock: StepClock.new(10), run: "straddle", pid: 1)
+    s3.mark_attached
+    s3.query_start(1, "select", "hit", "")
+    err_straddle = assert_raises(SpinProfiler::CaptureError) do
+      SpinProfiler.assert_queries(s3, max: 5) { s3.query_finish(1, "ok") }
+    end
+    assert_equal "truncated", err_straddle.status
+
+    # 4. Orphan finish inside scope raises CaptureError("truncated")
+    s4 = SpinProfiler::Collector.new(clock: StepClock.new(10), run: "orphan", pid: 1)
+    s4.mark_attached
+    err_orphan = assert_raises(SpinProfiler::CaptureError) do
+      SpinProfiler.assert_queries(s4, max: 5) { s4.query_finish(1, "ok") }
+    end
+    assert_equal "truncated", err_orphan.status
+
+    # 5. Nested scopes and scopes inside an outer open request work cleanly when spans are balanced
+    s5 = SpinProfiler::Collector.new(clock: StepClock.new(10), run: "nested", pid: 1)
+    s5.mark_attached
+    s5.request_start("GET", "/outer")
+    val = SpinProfiler.assert_queries(s5, max: 2) do
+      s5.query_start(1, "select", "hit", "")
+      s5.query_finish(1, "ok")
+      SpinProfiler.assert_queries(s5, max: 1) do
+        s5.query_start(2, "select", "hit", "")
+        s5.query_finish(1, "ok")
+        :inner_ok
+      end
+    end
+    s5.request_finish(200, "ok")
+    assert_equal :inner_ok, val
+  end
+
   def test_assertions_isolate_concurrent_threads
     sink = SpinProfiler::Collector.new(run: "thr", pid: 1)
     sink.mark_attached
