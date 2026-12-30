@@ -101,9 +101,14 @@ class NativeGrowthHarness
   attr_reader :profiler_sink
 end
 
-mixin_val = NativeGrowthHarness.new(sink).assert_query_growth(sizes: [1, 5]) do |n|
-  db.query(1, "select", "hit", n) {}
-  "mixin-#{n}"
+harness = NativeGrowthHarness.new(sink)
+mixin_val = harness.assert_queries(max: 2) do
+  harness.assert_no_n_plus_one(threshold: 3) do
+    harness.assert_query_growth(sizes: [1, 5]) do |n|
+      db.query(1, "select", "hit", n) {}
+      "mixin-#{n}"
+    end
+  end
 end
 
 puts "growth=#{growth_val} fail=#{growth_fail} mixin=#{mixin_val}"
