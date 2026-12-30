@@ -46,19 +46,14 @@ module SpinProfiler
       eq_idx = spec.rindex("=")
       return nil if eq_idx.nil?
 
-      lhs = spec[0, eq_idx].strip
+      lhs = spec[0, eq_idx]
       rhs = spec[(eq_idx + 1)..]
       return nil unless rhs && /\A\d+\z/.match?(rhs)
 
-      parts = lhs.split
-      return nil unless parts.length == 2
+      parsed = RouteSummary.parse_route_spec(lhs)
+      return nil unless parsed
 
-      method = parts[0]
-      route = parts[1]
-      return nil unless METHODS.include?(method) || method == "OTHER"
-      return nil if route.empty? || Sanitize.route_ok(route) != route
-
-      ["#{method} #{route}", rhs.to_i]
+      ["#{parsed[0]} #{parsed[1]}", rhs.to_i]
     end
 
     def initialize(stdout: $stdout, stderr: $stderr, stdin: $stdin)

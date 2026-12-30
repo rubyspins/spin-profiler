@@ -177,4 +177,26 @@ class SummaryTest < Minitest::Test
     assert_equal 2, code
     assert_includes err, "cannot read capture"
   end
+
+  def test_parse_route_spec_validates_exact_method_and_sanitized_route
+    assert_equal ["GET", "/users"], SpinProfiler::RouteSummary.parse_route_spec("GET /users")
+    assert_equal ["POST", "/users/:id(int)"], SpinProfiler::RouteSummary.parse_route_spec("  POST   /users/:id(int) ")
+    assert_equal ["OTHER", "(unmatched)"], SpinProfiler::RouteSummary.parse_route_spec("OTHER (unmatched)")
+
+    [
+      nil,
+      "",
+      "GET",
+      "/users",
+      "get /users",
+      "NOPE /users",
+      "GET /users /extra",
+      "GET /users?a=1",
+      "GET /users/alice@example.com",
+      "GET https://example.com/users",
+      "GET /users\nPOST /other"
+    ].each do |bad|
+      assert_nil SpinProfiler::RouteSummary.parse_route_spec(bad), "expected nil for #{bad.inspect}"
+    end
+  end
 end
