@@ -152,6 +152,38 @@ class RealHostsTest < Minitest::Test
     refute_includes out2.string, "Hint: some queries have source=unavailable."
   end
 
+  def test_real_host_diff_explain_with_capture_source_opt_in
+    root = File.expand_path("../..", __dir__)
+    before_path = File.join(@dir, "before_captured.jsonl")
+    after_path = File.join(@dir, "after_captured.jsonl")
+    SpinProfiler.detach(@sink, road: App, db: @db)
+
+    sb = SpinProfiler::Collector.new(capture_path: before_path, capture_source: true, app_root: root)
+    SpinProfiler.attach(sb, road: App, db: @db)
+    get("/posts_unlabelled?limit=1")
+    SpinProfiler.detach(sb, road: App, db: @db)
+
+    sa = SpinProfiler::Collector.new(capture_path: after_path, capture_source: true, app_root: root)
+    SpinProfiler.attach(sa, road: App, db: @db)
+    get("/posts_unlabelled?limit=4")
+    SpinProfiler.detach(sa, road: App, db: @db)
+
+    out_txt = StringIO.new
+    err_txt = StringIO.new
+    code = SpinProfiler::CLI.run(["diff", "--explain", before_path, after_path], stdout: out_txt, stderr: err_txt)
+    assert_equal 0, code, err_txt.string
+    assert_match(%r{\+3\s+select\s+test/cruby/real_hosts_test\.rb:\d+\s+1 -> 4}, out_txt.string)
+    refute_includes out_txt.string, root
+    refute_includes out_txt.string, "Hint: some queries have source=unavailable."
+
+    out_json = StringIO.new
+    code_j = SpinProfiler::CLI.run(["diff", "--explain", "--format", "json", before_path, after_path], stdout: out_json, stderr: StringIO.new)
+    assert_equal 0, code_j
+    expl = JSON.parse(out_json.string)["regressions"][0]["explanation"]
+    assert_equal({ "before_unavailable" => 0, "after_unavailable" => 0 }, expl["attribution_gaps"])
+    assert_match(%r{\Atest/cruby/real_hosts_test\.rb:\d+\z}, expl["changes"][0]["source"])
+  end
+
   def test_detached_hosts_record_nothing
     SpinProfiler.detach(@sink, road: App, db: @db)
     before = @sink.events.length
