@@ -464,7 +464,7 @@ module SpinProfiler
       return 2 unless before_report && after_report
 
       diff = if opts[:explain]
-               CaptureDiff.explain_reports(before_report, after_report)
+               CaptureDiff.explain_reports(before_report, after_report, max_groups: opts[:max_explain_groups])
              else
                CaptureDiff.from_reports(before_report, after_report)
              end
@@ -482,6 +482,7 @@ module SpinProfiler
         fail_mode: :advisory,
         incomplete_mode: :strict,
         explain: false,
+        max_explain_groups: EXPLAIN_MAX_GROUPS,
         required_route_specs: [],
         required_routes: []
       }
@@ -491,6 +492,9 @@ module SpinProfiler
         o.on("--pretty", "Pretty-print JSON output") { opts[:pretty] = true }
         o.on("--max-bytes N", Integer, "Maximum capture bytes to read per file") { |v| opts[:max_bytes] = v }
         o.on("--explain", "Explain query increases on shared routes from peak requests") { opts[:explain] = true }
+        o.on("--max-explain-groups N", Integer, "Maximum changed groups per route with --explain (default: #{EXPLAIN_MAX_GROUPS})") do |v|
+          opts[:max_explain_groups] = v
+        end
         o.on("--fail-on-query-increase", "Exit 1 if max queries per request increases on a shared route") do
           opts[:fail_mode] = :fail_on_query_increase
         end
@@ -513,29 +517,34 @@ module SpinProfiler
     end
 
     def valid_diff_args?(argv, opts)
-      unless opts[:format] == "text" || opts[:format] == "json"
-        @stderr.puts "spin-profiler: unsupported format '#{opts[:format]}' (expected text or json)"
+      error = diff_option_error(opts) || diff_path_error(argv)
+      if error
+        @stderr.puts "spin-profiler: #{error}"
         return false
       end
-      if opts[:max_bytes] && opts[:max_bytes] <= 0
-        @stderr.puts "spin-profiler: --max-bytes must be positive"
-        return false
-      end
+
       routes, route_error = CLI.parse_required_routes(opts[:required_route_specs])
       if route_error
         @stderr.puts "spin-profiler: #{route_error}"
         return false
       end
       opts[:required_routes] = routes
-      if argv.length != 2
-        @stderr.puts "spin-profiler: expected BEFORE and AFTER capture paths"
-        return false
-      end
-      if argv[0] == "-" && argv[1] == "-"
-        @stderr.puts "spin-profiler: cannot read both BEFORE and AFTER from stdin"
-        return false
-      end
       true
+    end
+
+    def diff_option_error(opts)
+      return "unsupported format '#{opts[:format]}' (expected text or json)" unless %w[text json].include?(opts[:format])
+      return "--max-bytes must be positive" if opts[:max_bytes] && opts[:max_bytes] <= 0
+      return "--max-explain-groups must be positive" if opts[:max_explain_groups] <= 0
+
+      nil
+    end
+
+    def diff_path_error(argv)
+      return "expected BEFORE and AFTER capture paths" unless argv.length == 2
+      return "cannot read both BEFORE and AFTER from stdin" if argv[0] == "-" && argv[1] == "-"
+
+      nil
     end
 
     def emit_diff(diff, opts)

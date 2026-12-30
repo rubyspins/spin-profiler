@@ -82,6 +82,8 @@ if CAPTURES.length >= 2
   cases << [["diff", "--explain", after_cap, before_cap], ""]
   cases << [["diff", "--explain", "--format", "json", "--pretty", after_cap, before_cap], ""]
   cases << [["diff", "--explain", "--fail-on-query-increase", after_cap, before_cap], ""]
+  cases << [["diff", "--explain", "--max-explain-groups", "1", after_cap, before_cap], ""]
+  cases << [["diff", "--max-explain-groups", "0", after_cap, before_cap], ""]
   cases << [["diff", "--require-route", "GET /workshops", "--require-route", "POST /workshops/bulk",
              "--explain", before_cap, after_cap], ""]
   cases << [["diff", "--require-route", "GET /workshops", "--require-route", "POST /workshops/bulk",

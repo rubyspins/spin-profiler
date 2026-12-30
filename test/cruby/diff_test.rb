@@ -608,6 +608,26 @@ class DiffTest < Minitest::Test
       assert_equal 2, expl["omitted_groups"]
       assert_equal 2, expl["omitted_delta"]
       assert_equal 12, expl["changes"].sum { |c| c["delta"] } + expl["omitted_delta"]
+
+      # Custom --max-explain-groups expands beyond the default 10 or narrows below it.
+      code_wide, out_wide, = run_cli("diff", "--explain", "--max-explain-groups", "20", "--format", "json", left, right)
+      assert_equal 0, code_wide
+      expl_wide = JSON.parse(out_wide)["regressions"][0]["explanation"]
+      assert_equal 12, expl_wide["changes"].length
+      assert_equal 0, expl_wide["omitted_groups"]
+      assert_equal 0, expl_wide["omitted_delta"]
+    end
+
+    # Narrow cap on fixtures: 1 shown (+5), 1 omitted (-1), reconciling to +4.
+    code_one, out_one, err_one = run_cli("diff", "--explain", "--max-explain-groups", "1", BATCHED_FIXTURE, N_PLUS_ONE_FIXTURE)
+    assert_equal 0, code_one, err_one
+    assert_includes out_one, "+5  select  app/workshops.rb:24  0 -> 5"
+    assert_includes out_one, "-1  (1 more changed group omitted)"
+
+    [0, -3].each do |bad|
+      code_bad, _, err_bad = run_cli("diff", "--explain", "--max-explain-groups", bad.to_s, BATCHED_FIXTURE, N_PLUS_ONE_FIXTURE)
+      assert_equal 2, code_bad
+      assert_includes err_bad, "--max-explain-groups must be positive"
     end
   end
 

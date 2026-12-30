@@ -79,7 +79,7 @@ spin-profiler diff before.jsonl after.jsonl \
   --require-route 'POST /workshops/bulk'
 ```
 
-- `--explain` compares the first complete request attaining `max_queries` on each side (excluding transaction controls), omitting unchanged groups and capping output at 10 changed groups per route plus the omitted group count and signed remainder. Explanations are advisory examples (different inputs or moved lines can shift attribution) and do not change exit codes on their own.
+- `--explain` compares the first complete request attaining `max_queries` on each side (excluding transaction controls), omitting unchanged groups and capping output at 10 changed groups per route (configurable with `--max-explain-groups N`) plus the omitted group count and signed remainder. Explanations are advisory examples (different inputs or moved lines can shift attribution) and do not change exit codes on their own.
 - When explained queries lack source labels (`unavailable`), `--explain` prints a short hint for CRuby (`Collector.new(capture_source: true, app_root: Dir.pwd)`) and both runtimes (`SpinProfiler.with_source("app/file.rb:12")`). Explicit host sources take precedence.
 - `--require-route` matches exact uppercase HTTP methods and sanitized route templates (no globs; catch-all `(other)` never satisfies a named route), deduplicates in input order, and requires at least one complete request on both sides. Missing routes fail with exit `1` independently of `--fail-on-query-increase` and are reported separately in text and JSON.
 - Latency (`median_us`, `p95_us`) is always reported but stays advisory so CI does not flake on noisy runners.

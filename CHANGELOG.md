@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Add `spin-profiler diff --explain` to attribute query count increases on shared routes from each side's first peak request, grouped by operation and sanitized source (capped at 10 changed groups with signed remainder, sample and tie counts, attribution gap totals, and opt-in source hints).
+- Add `spin-profiler diff --explain` (with optional `--max-explain-groups N`, default 10) to attribute query count increases on shared routes from each side's first peak request, grouped by operation and sanitized source (with signed remainder, sample and tie counts, attribution gap totals, and opt-in source hints).
 - Add repeatable `spin-profiler diff --require-route 'METHOD ROUTE'` to require at least one complete request on both sides of a comparison, reporting missing routes separately from query regressions without adding a new exit code.
 - Add `SpinProfiler.assert_query_growth(sink, sizes:, max_increase: 0)` and the matching `SpinProfiler::Assertions#assert_query_growth` mixin helper (with RBS signatures and CRuby/Spinel parity) to catch query growth across ascending data sizes.
 - Harden assertion scopes so unclosed spans, spans straddling scope start, and orphan finishes raise `CaptureError` instead of passing silently.
