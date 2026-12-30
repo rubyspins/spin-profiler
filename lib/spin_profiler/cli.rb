@@ -463,7 +463,12 @@ module SpinProfiler
       after_report = read_capture(argv[1], opts[:max_bytes])
       return 2 unless before_report && after_report
 
-      emit_diff(CaptureDiff.from_reports(before_report, after_report), opts)
+      diff = if opts[:explain]
+               CaptureDiff.explain_reports(before_report, after_report)
+             else
+               CaptureDiff.from_reports(before_report, after_report)
+             end
+      emit_diff(diff, opts)
     rescue SystemCallError, IOError => e
       @stderr.puts "spin-profiler: cannot read capture: #{e.message}"
       2
@@ -476,6 +481,7 @@ module SpinProfiler
         max_bytes: nil,
         fail_mode: :advisory,
         incomplete_mode: :strict,
+        explain: false,
         required_route_specs: [],
         required_routes: []
       }
@@ -484,6 +490,7 @@ module SpinProfiler
         o.on("-f", "--format FORMAT", "Output format: text or json (default: text)") { |v| opts[:format] = v }
         o.on("--pretty", "Pretty-print JSON output") { opts[:pretty] = true }
         o.on("--max-bytes N", Integer, "Maximum capture bytes to read per file") { |v| opts[:max_bytes] = v }
+        o.on("--explain", "Explain query increases on shared routes from peak requests") { opts[:explain] = true }
         o.on("--fail-on-query-increase", "Exit 1 if max queries per request increases on a shared route") do
           opts[:fail_mode] = :fail_on_query_increase
         end

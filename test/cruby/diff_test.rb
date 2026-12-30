@@ -416,4 +416,208 @@ class DiffTest < Minitest::Test
       refute_includes err, "alice@example.com"
     end
   end
+
+  def sourced_request_jsonl(span:, method:, route:, elapsed_us:, queries:, start_t: 100)
+    lines = [
+      JSON.generate(
+        "v" => 1, "kind" => "request.start", "run" => "diff", "pid" => 1, "lane" => 1,
+        "span" => span, "parent" => 0, "t" => start_t, "method" => method, "route" => route
+      )
+    ]
+    next_span = span + 1
+    q_t = start_t + 10
+    queries.each_with_index do |q, idx|
+      op, src, stmt = q
+      stmt_id = stmt || (idx + 1)
+      base = {
+        "v" => 1, "run" => "diff", "pid" => 1, "lane" => 1,
+        "span" => next_span, "parent" => span, "operation" => op,
+        "statement" => stmt_id, "cache" => "hit"
+      }
+      base["source"] = src unless src.nil? || src.empty?
+      lines << JSON.generate(base.merge("kind" => "query.start", "t" => q_t))
+      lines << JSON.generate(base.merge("kind" => "query.finish", "t" => q_t + 10, "dur" => 10, "rows" => 1, "outcome" => "ok"))
+      next_span += 1
+      q_t += 20
+    end
+    lines << JSON.generate(
+      "v" => 1, "kind" => "request.finish", "run" => "diff", "pid" => 1, "lane" => 1,
+      "span" => span, "parent" => 0, "t" => start_t + elapsed_us, "dur" => elapsed_us,
+      "method" => method, "route" => route, "status" => 200, "outcome" => "ok"
+    )
+    lines.join("\n") + "\n"
+  end
+
+  def test_explain_fixtures_identifies_added_and_removed_sites_in_advisory_and_json
+    # Advisory --explain exits 0 and shows +5 at line 24 and -1 at line 28 (omits unchanged line 12).
+    code, out, err = run_cli("diff", "--explain", BATCHED_FIXTURE, N_PLUS_ONE_FIXTURE)
+    assert_equal 0, code, err
+    assert_includes out, "Explanations (first peak request per side; examples only"
+    assert_includes out, "GET /workshops  max queries 2 -> 6 (+4)  requests 1 -> 1  peak ties 1 -> 1"
+    assert_includes out, "+5  select  app/workshops.rb:24  0 -> 5"
+    assert_includes out, "-1  select  app/workshops.rb:28  1 -> 0"
+    refute_includes out, "app/workshops.rb:12"
+    refute_includes out, "Hint: some queries have source=unavailable"
+
+    # JSON attaches identical explanation to matching route row and regression row only.
+    code_j, out_j, err_j = run_cli("diff", "--explain", "--format", "json", BATCHED_FIXTURE, N_PLUS_ONE_FIXTURE)
+    assert_equal 0, code_j, err_j
+    doc = JSON.parse(out_j)
+    route_row = doc["routes"].find { |r| r["route"] == "/workshops" }
+    added_row = doc["routes"].find { |r| r["route"] == "/workshops/bulk" }
+    assert_nil added_row["explanation"]
+    assert_equal route_row["explanation"], doc["regressions"][0]["explanation"]
+
+    expl = route_row["explanation"]
+    assert_equal "first_peak_request", expl["basis"]
+    assert_equal({ "max_queries" => 2, "requests" => 1, "peak_ties" => 1 }, expl["before"])
+    assert_equal({ "max_queries" => 6, "requests" => 1, "peak_ties" => 1 }, expl["after"])
+    assert_equal 4, expl["delta"]
+    assert_equal 0, expl["omitted_groups"]
+    assert_equal 0, expl["omitted_delta"]
+    assert_equal({ "before_unavailable" => 0, "after_unavailable" => 0 }, expl["attribution_gaps"])
+    assert_equal [
+      { "operation" => "select", "source" => "app/workshops.rb:24", "before" => 0, "after" => 5, "delta" => 5 },
+      { "operation" => "select", "source" => "app/workshops.rb:28", "before" => 1, "after" => 0, "delta" => -1 }
+    ], expl["changes"]
+
+    # Default JSON without --explain omits explanation.
+    code_plain, out_plain, = run_cli("diff", "--format", "json", BATCHED_FIXTURE, N_PLUS_ONE_FIXTURE)
+    assert_equal 0, code_plain
+    plain_row = JSON.parse(out_plain)["routes"].find { |r| r["route"] == "/workshops" }
+    refute plain_row.key?("explanation")
+  end
+
+  def test_explain_tied_peaks_sample_counts_renumbered_statements_and_moved_lines
+    # Before: 1 request with 2 queries (app/a.rb:10, app/b.rb:20).
+    # After: 100 requests; request #2 and #50 tie at peak 3 queries (first peak has app/a.rb:10 + app/b.rb:25 x2
+    # with renumbered statement IDs and tx controls; second peak has app/c.rb:99 x3 so we verify first-in-order wins
+    # and independent per-source maxima are never summed).
+    before = sourced_request_jsonl(
+      span: 1, method: "GET", route: "/items", elapsed_us: 100,
+      queries: [["select", "app/a.rb:10", 1], ["select", "app/b.rb:20", 2]]
+    )
+    after_lines = []
+    100.times do |i|
+      queries = case i
+                when 1
+                  [["begin", "", 90], ["select", "app/a.rb:10", 501], ["select", "app/b.rb:25", 502],
+                   ["select", "app/b.rb:25", 503], ["commit", "", 91]]
+                when 49
+                  [["select", "app/c.rb:99", 601], ["select", "app/c.rb:99", 602], ["select", "app/c.rb:99", 603]]
+                else
+                  [["select", "app/a.rb:10", 1]]
+                end
+      after_lines << sourced_request_jsonl(
+        span: 1 + (i * 10), method: "GET", route: "/items", elapsed_us: 150, start_t: (i + 1) * 1000, queries:
+      )
+    end
+
+    with_captures(before, after_lines.join) do |left, right|
+      code, out, err = run_cli("diff", "--explain", "--format", "json", left, right)
+      assert_equal 0, code, err
+      expl = JSON.parse(out)["regressions"][0]["explanation"]
+      assert_equal({ "max_queries" => 2, "requests" => 1, "peak_ties" => 1 }, expl["before"])
+      assert_equal({ "max_queries" => 3, "requests" => 100, "peak_ties" => 2 }, expl["after"])
+      assert_equal 1, expl["delta"]
+      # app/a.rb:10 had renumbered statement ID (1 -> 501) and stayed 1 -> 1 (omitted);
+      # app/b.rb:25 (+2) and app/b.rb:20 (-1) reconcile to +1; app/c.rb:99 from tied request #50 is NOT mixed in.
+      assert_equal [
+        { "operation" => "select", "source" => "app/b.rb:25", "before" => 0, "after" => 2, "delta" => 2 },
+        { "operation" => "select", "source" => "app/b.rb:20", "before" => 1, "after" => 0, "delta" => -1 }
+      ], expl["changes"]
+      assert_equal expl["delta"], expl["changes"].sum { |c| c["delta"] } + expl["omitted_delta"]
+    end
+  end
+
+  def test_explain_unavailable_and_rejected_sources_and_hint
+    before = sourced_request_jsonl(
+      span: 1, method: "GET", route: "/orders", elapsed_us: 100,
+      queries: [["select", "app/orders.rb:5", 1]]
+    )
+    after = sourced_request_jsonl(
+      span: 1, method: "GET", route: "/orders", elapsed_us: 200,
+      queries: [
+        ["select", "app/orders.rb:5", 1],
+        ["select", "", 2],
+        ["select", "/Users/private/SECRET-PATH.rb:9", 3],
+        ["select", "../traversal/secret.rb:4", 4]
+      ]
+    )
+
+    with_captures(before, after) do |left, right|
+      code, out, err = run_cli("diff", "--explain", left, right)
+      assert_equal 0, code, err
+      refute_includes out, "SECRET-PATH"
+      refute_includes out, "traversal"
+      assert_includes out, "+3  select  unavailable  0 -> 3"
+      assert_includes out, "Hint: some queries have source=unavailable."
+      assert_includes out, "capture_source: true"
+      assert_includes out, "SpinProfiler.with_source"
+
+      code_j, out_j, = run_cli("diff", "--explain", "--format", "json", left, right)
+      assert_equal 0, code_j
+      refute_includes out_j, "SECRET-PATH"
+      expl = JSON.parse(out_j)["regressions"][0]["explanation"]
+      assert_equal({ "before_unavailable" => 0, "after_unavailable" => 3 }, expl["attribution_gaps"])
+      assert_equal 3, expl["changes"][0]["delta"]
+      assert_equal "unavailable", expl["changes"][0]["source"]
+    end
+  end
+
+  def test_explain_caps_at_ten_groups_and_reconciles_nonzero_and_zero_omitted_remainders
+    # 12 changed groups: 10 displayed (+2 each => +20), plus 2 overflow groups (+1 and -1 => omitted_delta 0).
+    before_queries = [["select", "app/z_removed.rb:1", 100]]
+    after_queries = []
+    10.times do |i|
+      2.times { after_queries << ["select", format("app/g%02d.rb:1", i), i + 1] }
+    end
+    after_queries << ["select", "app/z_added.rb:1", 101]
+
+    before = sourced_request_jsonl(span: 1, method: "GET", route: "/many", elapsed_us: 100, queries: before_queries)
+    after = sourced_request_jsonl(span: 1, method: "GET", route: "/many", elapsed_us: 500, queries: after_queries)
+
+    with_captures(before, after) do |left, right|
+      code, out, err = run_cli("diff", "--explain", left, right)
+      assert_equal 0, code, err
+      assert_includes out, "0  (2 more changed groups omitted)"
+
+      code_j, out_j, = run_cli("diff", "--explain", "--format", "json", left, right)
+      assert_equal 0, code_j
+      expl = JSON.parse(out_j)["regressions"][0]["explanation"]
+      assert_equal 10, expl["changes"].length
+      assert_equal 2, expl["omitted_groups"]
+      assert_equal 0, expl["omitted_delta"]
+      assert_equal expl["delta"], expl["changes"].sum { |c| c["delta"] } + expl["omitted_delta"]
+    end
+
+    # Also test nonzero omitted remainder (12 groups all +1 -> 10 displayed (+10) + 2 omitted (+2) == +12).
+    after_all_plus = Array.new(12) { |i| ["select", format("app/p%02d.rb:1", i), i + 1] }
+    with_captures(
+      sourced_request_jsonl(span: 1, method: "GET", route: "/plus", elapsed_us: 50, queries: []),
+      sourced_request_jsonl(span: 1, method: "GET", route: "/plus", elapsed_us: 200, queries: after_all_plus)
+    ) do |left, right|
+      code, out, err = run_cli("diff", "--explain", left, right)
+      assert_equal 0, code, err
+      assert_includes out, "+2  (2 more changed groups omitted)"
+
+      code_j, out_j, = run_cli("diff", "--explain", "--format", "json", left, right)
+      assert_equal 0, code_j
+      expl = JSON.parse(out_j)["regressions"][0]["explanation"]
+      assert_equal 10, expl["changes"].length
+      assert_equal 2, expl["omitted_groups"]
+      assert_equal 2, expl["omitted_delta"]
+      assert_equal 12, expl["changes"].sum { |c| c["delta"] } + expl["omitted_delta"]
+    end
+  end
+
+  def test_summary_only_compare_api_remains_usable_without_explanations
+    b_sum = SpinProfiler::Report.from_file(BATCHED_FIXTURE).route_summary
+    a_sum = SpinProfiler::Report.from_file(N_PLUS_ONE_FIXTURE).route_summary
+    diff = SpinProfiler::CaptureDiff.compare(b_sum, a_sum)
+    refute diff.explanations?
+    outcome = diff.evaluate(:fail_on_query_increase)
+    assert_equal 1, outcome[:exit_code]
+    refute diff.payload_for(outcome)["regressions"][0].key?("explanation")
+  end
 end
