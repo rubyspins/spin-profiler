@@ -40,6 +40,22 @@ module SpinProfiler
       [budgets, nil]
     end
 
+    def self.parse_required_routes(specs)
+      seen = {}
+      routes = []
+      specs.each do |spec|
+        parsed = RouteSummary.parse_route_spec(spec)
+        return [nil, "invalid --require-route (expected 'METHOD ROUTE')"] unless parsed && parsed[1] != "(other)"
+
+        key = "#{parsed[0]} #{parsed[1]}"
+        next if seen[key]
+
+        seen[key] = true
+        routes << parsed
+      end
+      [routes, nil]
+    end
+
     def self.parse_route_budget(spec)
       return nil unless spec.is_a?(String)
 
@@ -454,7 +470,15 @@ module SpinProfiler
     end
 
     def parse_diff_options(argv)
-      opts = { format: "text", pretty: false, max_bytes: nil, fail_mode: :advisory, incomplete_mode: :strict }
+      opts = {
+        format: "text",
+        pretty: false,
+        max_bytes: nil,
+        fail_mode: :advisory,
+        incomplete_mode: :strict,
+        required_route_specs: [],
+        required_routes: []
+      }
       parser = OptionParser.new do |o|
         o.banner = "Usage: spin-profiler diff [options] BEFORE AFTER"
         o.on("-f", "--format FORMAT", "Output format: text or json (default: text)") { |v| opts[:format] = v }
@@ -462,6 +486,9 @@ module SpinProfiler
         o.on("--max-bytes N", Integer, "Maximum capture bytes to read per file") { |v| opts[:max_bytes] = v }
         o.on("--fail-on-query-increase", "Exit 1 if max queries per request increases on a shared route") do
           opts[:fail_mode] = :fail_on_query_increase
+        end
+        o.on("--require-route SPEC", "Require at least one complete request for 'METHOD ROUTE' in both captures (repeatable)") do |v|
+          opts[:required_route_specs] << v
         end
         o.on("--allow-incomplete", "Do not exit 3 on incomplete or truncated captures") do
           opts[:incomplete_mode] = :allow_incomplete
@@ -487,6 +514,12 @@ module SpinProfiler
         @stderr.puts "spin-profiler: --max-bytes must be positive"
         return false
       end
+      routes, route_error = CLI.parse_required_routes(opts[:required_route_specs])
+      if route_error
+        @stderr.puts "spin-profiler: #{route_error}"
+        return false
+      end
+      opts[:required_routes] = routes
       if argv.length != 2
         @stderr.puts "spin-profiler: expected BEFORE and AFTER capture paths"
         return false
@@ -499,7 +532,7 @@ module SpinProfiler
     end
 
     def emit_diff(diff, opts)
-      outcome = diff.evaluate(opts[:fail_mode], opts[:incomplete_mode])
+      outcome = diff.evaluate(opts[:fail_mode], opts[:incomplete_mode], required_routes: opts[:required_routes])
       if opts[:format] == "json"
         payload = diff.payload_for(outcome)
         @stdout.puts(opts[:pretty] ? JSON.pretty_generate(payload) : JSON.generate(payload))

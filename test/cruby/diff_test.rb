@@ -256,4 +256,164 @@ class DiffTest < Minitest::Test
     assert_equal 2, code
     assert_includes err, "cannot read capture"
   end
+
+  def test_require_route_catches_missing_after_before_both_and_deduplicates
+    # GET /workshops improved (6 -> 2), but POST /workshops/bulk is missing from after (BATCHED_FIXTURE).
+    code, out, err = run_cli(
+      "diff", N_PLUS_ONE_FIXTURE, BATCHED_FIXTURE,
+      "--require-route", "GET /workshops",
+      "--require-route", "POST /workshops/bulk",
+      "--require-route", "GET /workshops",
+      "--require-route", "DELETE /never-seen"
+    )
+    assert_equal 1, code, err
+    assert_includes out, "FAIL missing_route POST /workshops/bulk before=1 after=0 missing=after"
+    assert_includes out, "FAIL missing_route DELETE /never-seen before=0 after=0 missing=both"
+    refute_includes out, "FAIL missing_route GET /workshops"
+    refute_includes out, "FAIL query_increase"
+    assert_includes out, "required=3 missing_required=2"
+
+    # Reversed: POST /workshops/bulk is missing in before; pretty JSON keeps coverage separate from regressions.
+    code_rev, out_rev, err_rev = run_cli(
+      "diff", "--format", "json", "--pretty", BATCHED_FIXTURE, N_PLUS_ONE_FIXTURE,
+      "--require-route", "GET /workshops",
+      "--require-route", "POST /workshops/bulk",
+      "--require-route", "GET /workshops"
+    )
+    assert_equal 1, code_rev, err_rev
+    assert_includes out_rev, "\n  \"coverage_failures\": ["
+    doc = JSON.parse(out_rev)
+    assert_equal "fail", doc["status"]
+    assert_equal 1, doc["exit_code"]
+    assert_equal ["GET /workshops", "POST /workshops/bulk"], doc["required_routes"]
+    assert_equal [
+      {
+        "method" => "POST",
+        "route" => "/workshops/bulk",
+        "before_requests" => 0,
+        "after_requests" => 1,
+        "missing_in" => "before"
+      }
+    ], doc["coverage_failures"]
+
+    # Without --fail-on-query-increase, text does not emit FAIL query_increase even when GET /workshops regressed.
+    code_txt, out_txt, = run_cli(
+      "diff", BATCHED_FIXTURE, N_PLUS_ONE_FIXTURE,
+      "--require-route", "POST /workshops/bulk"
+    )
+    assert_equal 1, code_txt
+    assert_includes out_txt, "FAIL missing_route POST /workshops/bulk before=0 after=1 missing=before"
+    refute_includes out_txt, "FAIL query_increase"
+
+    # Default diff without --require-route keeps 0.4.1 JSON keys unchanged.
+    code_def, out_def, = run_cli("diff", "--format", "json", N_PLUS_ONE_FIXTURE, BATCHED_FIXTURE)
+    assert_equal 0, code_def
+    default_doc = JSON.parse(out_def)
+    refute default_doc.key?("required_routes")
+    refute default_doc.key?("coverage_failures")
+  end
+
+  def test_require_route_passes_when_covered_and_checks_exact_method_and_no_globs
+    # Both captures have GET /workshops
+    code, out, err = run_cli(
+      "diff", "--format", "json", N_PLUS_ONE_FIXTURE, BATCHED_FIXTURE,
+      "--require-route", "GET /workshops"
+    )
+    assert_equal 0, code, err
+    doc = JSON.parse(out)
+    assert_equal "pass", doc["status"]
+    assert_equal [], doc["coverage_failures"]
+
+    # Wrong method (GET instead of POST) and glob-like pattern do not match.
+    code_bad, out_bad, = run_cli(
+      "diff", "--format", "json", N_PLUS_ONE_FIXTURE, N_PLUS_ONE_FIXTURE,
+      "--require-route", "GET /workshops/bulk",
+      "--require-route", "GET /workshops*"
+    )
+    assert_equal 1, code_bad
+    failures = JSON.parse(out_bad)["coverage_failures"]
+    assert_equal ["GET /workshops/bulk", "GET /workshops*"], failures.map { |f| "#{f["method"]} #{f["route"]}" }
+    assert_equal %w[both both], failures.map { |f| f["missing_in"] }
+  end
+
+  def test_require_route_combined_gates_exit_precedence_and_overflow_bucket
+    # Combined --fail-on-query-increase + --require-route emits BOTH failure types in text and JSON.
+    code, out, err = run_cli(
+      "diff", "--fail-on-query-increase", "--require-route", "POST /workshops/bulk",
+      BATCHED_FIXTURE, N_PLUS_ONE_FIXTURE
+    )
+    assert_equal 1, code, err
+    assert_includes out, "FAIL query_increase GET /workshops before=2 after=6 (+4)"
+    assert_includes out, "FAIL missing_route POST /workshops/bulk before=0 after=1 missing=before"
+
+    # Disjoint captures and hello-only captures preserve no_shared_routes warning while failing coverage.
+    hello_only = "{\"v\":1,\"kind\":\"hello\",\"run\":\"d\",\"pid\":1,\"lane\":0,\"span\":0,\"parent\":0,\"t\":1,\"name\":\"road\"}\n"
+    code_hello, out_hello, = run_cli(
+      "diff", "--format", "json", "-", "-", # sanity checked below; use files for both
+      "--require-route", "GET /workshops"
+    )
+    assert_equal 2, code_hello
+    assert_equal "", out_hello
+
+    with_captures(hello_only, hello_only) do |left, right|
+      code_h, out_h, = run_cli("diff", "--format", "json", left, right, "--require-route", "GET /workshops")
+      assert_equal 1, code_h
+      doc_h = JSON.parse(out_h)
+      assert_equal ["no_shared_routes"], doc_h["warnings"]
+      assert_equal "both", doc_h["coverage_failures"][0]["missing_in"]
+    end
+
+    # Empty capture takes exit 2 precedence over missing required routes.
+    with_captures("", hello_only) do |left, right|
+      code_empty, out_empty, = run_cli("diff", "--format", "json", left, right, "--require-route", "GET /workshops")
+      assert_equal 2, code_empty
+      assert_equal "missing", JSON.parse(out_empty)["status"]
+    end
+
+    # Incomplete request cannot satisfy required route; damaged input exits 3, --allow-incomplete exits 1.
+    complete_req = request_jsonl(span: 1, method: "GET", route: "/workshops", elapsed_us: 100, queries: ["select"])
+    incomplete_req = "{\"v\":1,\"kind\":\"request.start\",\"run\":\"d\",\"pid\":1,\"lane\":1,\"span\":1,\"parent\":0,\"t\":10,\"method\":\"GET\",\"route\":\"/workshops\"}\n"
+    with_captures(complete_req, incomplete_req) do |left, right|
+      code_trunc, out_trunc, = run_cli("diff", left, right, "--require-route", "GET /workshops")
+      assert_equal 3, code_trunc
+      assert_includes out_trunc, "status=truncated"
+
+      code_allow, out_allow, = run_cli("diff", "--allow-incomplete", left, right, "--require-route", "GET /workshops")
+      assert_equal 1, code_allow
+      assert_includes out_allow, "FAIL missing_route GET /workshops before=1 after=0 missing=after"
+    end
+
+    # Catch-all overflow bucket "(other)" cannot satisfy a named route.
+    overflow = request_jsonl(span: 1, method: "GET", route: "(other)", elapsed_us: 100, queries: ["select"])
+    code_ovf, out_ovf, = run_cli("diff", "-", BATCHED_FIXTURE, "--require-route", "GET /workshops", stdin: overflow)
+    assert_equal 1, code_ovf
+    assert_includes out_ovf, "FAIL missing_route GET /workshops before=0 after=1 missing=before"
+
+    # Stdin on AFTER side works with --require-route.
+    code_stdin, out_stdin, = run_cli("diff", BATCHED_FIXTURE, "-", "--require-route", "GET /workshops", stdin: overflow)
+    assert_equal 1, code_stdin
+    assert_includes out_stdin, "FAIL missing_route GET /workshops before=1 after=0 missing=after"
+  end
+
+  def test_require_route_rejects_malformed_and_sensitive_values_without_echoing
+    [
+      "",
+      "GET",
+      "/workshops",
+      "get /workshops",
+      "NOPE /workshops",
+      "GET /workshops /extra",
+      "GET (other)",
+      "GET /users?token=SECRET-CANARY",
+      "GET /users/alice@example.com",
+      "GET https://user:SECRET-CANARY@example.com/x",
+      "GET /users\nPOST /other"
+    ].each do |bad|
+      code, _, err = run_cli("diff", "--require-route", bad, BATCHED_FIXTURE, N_PLUS_ONE_FIXTURE)
+      assert_equal 2, code, "expected exit 2 for #{bad.inspect}"
+      assert_includes err, "invalid --require-route"
+      refute_includes err, "SECRET-CANARY"
+      refute_includes err, "alice@example.com"
+    end
+  end
 end

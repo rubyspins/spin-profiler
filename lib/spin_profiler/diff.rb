@@ -80,7 +80,7 @@ module SpinProfiler
     def self.render(diff, outcome)
       lines = []
       append_table(lines, diff.routes) unless diff.routes.empty?
-      append_failures(lines, diff.regressions) if outcome[:status] == "fail"
+      append_gate_failures(lines, diff, outcome) if outcome[:status] == "fail"
       counts = diff.summary_counts
       lines << footer_line(counts, outcome)
       if diff.no_shared_routes?(counts)
@@ -138,6 +138,11 @@ module SpinProfiler
       ].join("  ")
     end
 
+    def self.append_gate_failures(lines, diff, outcome)
+      append_failures(lines, diff.regressions) if outcome[:fail_on_query_increase]
+      append_coverage_failures(lines, outcome[:coverage_failures])
+    end
+
     def self.append_failures(lines, regressions)
       regressions.each do |entry|
         lines << "[spin-profiler] FAIL query_increase #{entry.http_method} #{entry.route} " \
@@ -145,12 +150,27 @@ module SpinProfiler
       end
     end
 
+    def self.append_coverage_failures(lines, failures)
+      return if failures.nil? || failures.empty?
+
+      failures.each do |failure|
+        lines << "[spin-profiler] FAIL missing_route #{failure["method"]} #{failure["route"]} " \
+                 "before=#{failure["before_requests"]} after=#{failure["after_requests"]} missing=#{failure["missing_in"]}"
+      end
+    end
+
     def self.footer_line(counts, outcome)
-      "[spin-profiler] diff: status=#{outcome[:status]} compared=#{counts["compared"]} " \
-      "regressed=#{counts["regressed"]} improved=#{counts["improved"]} " \
-      "unchanged=#{counts["unchanged"]} added=#{counts["added"]} missing=#{counts["missing"]} " \
-      "incomplete=#{counts["incomplete_before"]}/#{counts["incomplete_after"]} " \
-      "dropped=#{counts["dropped_before"]}/#{counts["dropped_after"]}"
+      line = "[spin-profiler] diff: status=#{outcome[:status]} compared=#{counts["compared"]} " \
+             "regressed=#{counts["regressed"]} improved=#{counts["improved"]} " \
+             "unchanged=#{counts["unchanged"]} added=#{counts["added"]} missing=#{counts["missing"]} " \
+             "incomplete=#{counts["incomplete_before"]}/#{counts["incomplete_after"]} " \
+             "dropped=#{counts["dropped_before"]}/#{counts["dropped_after"]}"
+      required = outcome[:required_routes]
+      if required && !required.empty?
+        missing_count = (outcome[:coverage_failures] || []).length
+        line += " required=#{required.length} missing_required=#{missing_count}"
+      end
+      line
     end
 
     def self.append_warning(lines, diff, counts)
@@ -218,16 +238,41 @@ module SpinProfiler
         @before.invalid_records > 0 || @after.invalid_records > 0
     end
 
-    def evaluate(fail_mode = :advisory, incomplete_mode = :strict)
-      if missing?
-        { status: "missing", exit_code: 2, fail_on_query_increase: fail_mode == :fail_on_query_increase }
-      elsif incomplete? && incomplete_mode != :allow_incomplete
-        { status: "truncated", exit_code: 3, fail_on_query_increase: fail_mode == :fail_on_query_increase }
-      elsif fail_mode == :fail_on_query_increase && !regressions.empty?
-        { status: "fail", exit_code: 1, fail_on_query_increase: true }
-      else
-        { status: "pass", exit_code: 0, fail_on_query_increase: fail_mode == :fail_on_query_increase }
+    def missing_required_routes(required_routes)
+      return [] if required_routes.nil? || required_routes.empty?
+
+      failures = []
+      required_routes.each do |pair|
+        method = pair[0]
+        route = pair[1]
+        key = "#{method} #{route}"
+        before_count = @before[key] ? @before[key].requests : 0
+        after_count = @after[key] ? @after[key].requests : 0
+        next if before_count > 0 && after_count > 0
+
+        failures << {
+          "method" => method,
+          "route" => route,
+          "before_requests" => before_count,
+          "after_requests" => after_count,
+          "missing_in" => missing_side(before_count, after_count)
+        }
       end
+      failures
+    end
+
+    def evaluate(fail_mode = :advisory, incomplete_mode = :strict, required_routes: nil)
+      req_list = required_routes.nil? ? [] : required_routes
+      coverage_failures = missing_required_routes(req_list)
+      fail_on_queries = fail_mode == :fail_on_query_increase
+      status, exit_code = resolve_status(fail_on_queries, incomplete_mode, coverage_failures)
+      {
+        status:,
+        exit_code:,
+        fail_on_query_increase: fail_on_queries,
+        required_routes: req_list,
+        coverage_failures:
+      }
     end
 
     def summary_counts
@@ -245,7 +290,7 @@ module SpinProfiler
 
     def payload_for(outcome)
       counts = summary_counts
-      {
+      payload = {
         "diff_version" => DIFF_VERSION,
         "event_schema" => SCHEMA,
         "status" => outcome[:status],
@@ -258,8 +303,31 @@ module SpinProfiler
         "regressions" => regressions.map(&:to_h),
         "routes" => @routes.map(&:to_h)
       }
+      required = outcome[:required_routes]
+      if required && !required.empty?
+        payload["required_routes"] = required.map { |pair| "#{pair[0]} #{pair[1]}" }
+        payload["coverage_failures"] = outcome[:coverage_failures] || []
+      end
+      payload
     end
 
     def to_text(outcome) = DiffFormatter.render(self, outcome)
+
+    private
+
+    def missing_side(before_count, after_count)
+      return "both" if before_count == 0 && after_count == 0
+      return "before" if before_count == 0
+
+      "after"
+    end
+
+    def resolve_status(fail_on_queries, incomplete_mode, coverage_failures)
+      return ["missing", 2] if missing?
+      return ["truncated", 3] if incomplete? && incomplete_mode != :allow_incomplete
+      return ["fail", 1] if (fail_on_queries && !regressions.empty?) || !coverage_failures.empty?
+
+      ["pass", 0]
+    end
   end
 end
