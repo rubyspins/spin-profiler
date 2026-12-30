@@ -18,8 +18,8 @@ module SpinProfiler
         check [options] [PATH]     Check capture against query count budgets and N+1 diagnostics.
                                    Exit codes: 0 pass, 1 budget/N+1 failure, 2 usage/missing, 3 truncated.
         diff [options] BEFORE AFTER
-                                   Compare two captures by method and route.
-                                   Exit codes: 0 pass, 1 query increase, 2 usage/missing, 3 truncated.
+                                   Compare two captures by method and route (--explain, --require-route).
+                                   Exit codes: 0 pass, 1 query increase/missing route, 2 usage/missing, 3 truncated.
         export [options] [PATH]    Export redacted transaction envelopes offline to a local file or stdout.
                                    Exit codes: 0 ok, 2 usage/missing/write error, 3 incomplete/truncated.
         build [options] FILE       Measure a native Spinel build and check optional size/time budgets.
@@ -40,25 +40,36 @@ module SpinProfiler
       [budgets, nil]
     end
 
+    def self.parse_required_routes(specs)
+      seen = {}
+      routes = []
+      specs.each do |spec|
+        parsed = RouteSummary.parse_route_spec(spec)
+        return [nil, "invalid --require-route (expected 'METHOD ROUTE')"] unless parsed && parsed[1] != "(other)"
+
+        key = "#{parsed[0]} #{parsed[1]}"
+        next if seen[key]
+
+        seen[key] = true
+        routes << parsed
+      end
+      [routes, nil]
+    end
+
     def self.parse_route_budget(spec)
       return nil unless spec.is_a?(String)
 
       eq_idx = spec.rindex("=")
       return nil if eq_idx.nil?
 
-      lhs = spec[0, eq_idx].strip
+      lhs = spec[0, eq_idx]
       rhs = spec[(eq_idx + 1)..]
       return nil unless rhs && /\A\d+\z/.match?(rhs)
 
-      parts = lhs.split
-      return nil unless parts.length == 2
+      parsed = RouteSummary.parse_route_spec(lhs)
+      return nil unless parsed
 
-      method = parts[0]
-      route = parts[1]
-      return nil unless METHODS.include?(method) || method == "OTHER"
-      return nil if route.empty? || Sanitize.route_ok(route) != route
-
-      ["#{method} #{route}", rhs.to_i]
+      ["#{parsed[0]} #{parsed[1]}", rhs.to_i]
     end
 
     def initialize(stdout: $stdout, stderr: $stderr, stdin: $stdin)
@@ -452,21 +463,43 @@ module SpinProfiler
       after_report = read_capture(argv[1], opts[:max_bytes])
       return 2 unless before_report && after_report
 
-      emit_diff(CaptureDiff.from_reports(before_report, after_report), opts)
+      diff = if opts[:explain]
+               CaptureDiff.explain_reports(before_report, after_report, max_groups: opts[:max_explain_groups])
+             else
+               CaptureDiff.from_reports(before_report, after_report)
+             end
+      emit_diff(diff, opts)
     rescue SystemCallError, IOError => e
       @stderr.puts "spin-profiler: cannot read capture: #{e.message}"
       2
     end
 
     def parse_diff_options(argv)
-      opts = { format: "text", pretty: false, max_bytes: nil, fail_mode: :advisory, incomplete_mode: :strict }
+      opts = {
+        format: "text",
+        pretty: false,
+        max_bytes: nil,
+        fail_mode: :advisory,
+        incomplete_mode: :strict,
+        explain: false,
+        max_explain_groups: EXPLAIN_MAX_GROUPS,
+        required_route_specs: [],
+        required_routes: []
+      }
       parser = OptionParser.new do |o|
         o.banner = "Usage: spin-profiler diff [options] BEFORE AFTER"
         o.on("-f", "--format FORMAT", "Output format: text or json (default: text)") { |v| opts[:format] = v }
         o.on("--pretty", "Pretty-print JSON output") { opts[:pretty] = true }
         o.on("--max-bytes N", Integer, "Maximum capture bytes to read per file") { |v| opts[:max_bytes] = v }
+        o.on("--explain", "Explain query increases on shared routes from peak requests") { opts[:explain] = true }
+        o.on("--max-explain-groups N", Integer, "Maximum changed groups per route with --explain (default: #{EXPLAIN_MAX_GROUPS})") do |v|
+          opts[:max_explain_groups] = v
+        end
         o.on("--fail-on-query-increase", "Exit 1 if max queries per request increases on a shared route") do
           opts[:fail_mode] = :fail_on_query_increase
+        end
+        o.on("--require-route SPEC", "Require at least one complete request for 'METHOD ROUTE' in both captures (repeatable)") do |v|
+          opts[:required_route_specs] << v
         end
         o.on("--allow-incomplete", "Do not exit 3 on incomplete or truncated captures") do
           opts[:incomplete_mode] = :allow_incomplete
@@ -484,27 +517,38 @@ module SpinProfiler
     end
 
     def valid_diff_args?(argv, opts)
-      unless opts[:format] == "text" || opts[:format] == "json"
-        @stderr.puts "spin-profiler: unsupported format '#{opts[:format]}' (expected text or json)"
+      error = diff_option_error(opts) || diff_path_error(argv)
+      if error
+        @stderr.puts "spin-profiler: #{error}"
         return false
       end
-      if opts[:max_bytes] && opts[:max_bytes] <= 0
-        @stderr.puts "spin-profiler: --max-bytes must be positive"
+
+      routes, route_error = CLI.parse_required_routes(opts[:required_route_specs])
+      if route_error
+        @stderr.puts "spin-profiler: #{route_error}"
         return false
       end
-      if argv.length != 2
-        @stderr.puts "spin-profiler: expected BEFORE and AFTER capture paths"
-        return false
-      end
-      if argv[0] == "-" && argv[1] == "-"
-        @stderr.puts "spin-profiler: cannot read both BEFORE and AFTER from stdin"
-        return false
-      end
+      opts[:required_routes] = routes
       true
     end
 
+    def diff_option_error(opts)
+      return "unsupported format '#{opts[:format]}' (expected text or json)" unless %w[text json].include?(opts[:format])
+      return "--max-bytes must be positive" if opts[:max_bytes] && opts[:max_bytes] <= 0
+      return "--max-explain-groups must be positive" if opts[:max_explain_groups] <= 0
+
+      nil
+    end
+
+    def diff_path_error(argv)
+      return "expected BEFORE and AFTER capture paths" unless argv.length == 2
+      return "cannot read both BEFORE and AFTER from stdin" if argv[0] == "-" && argv[1] == "-"
+
+      nil
+    end
+
     def emit_diff(diff, opts)
-      outcome = diff.evaluate(opts[:fail_mode], opts[:incomplete_mode])
+      outcome = diff.evaluate(opts[:fail_mode], opts[:incomplete_mode], required_routes: opts[:required_routes])
       if opts[:format] == "json"
         payload = diff.payload_for(outcome)
         @stdout.puts(opts[:pretty] ? JSON.pretty_generate(payload) : JSON.generate(payload))

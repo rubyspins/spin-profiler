@@ -190,7 +190,8 @@ class CLITest < Minitest::Test
 
   def test_quickstart_example_runs_end_to_end
     script = File.expand_path("../../examples/quickstart.rb", __dir__)
-    Dir.mktmpdir("spin-profiler-quickstart-") do |dir|
+    Dir.mktmpdir("spin-profiler-quickstart-") do |tmp|
+      dir = File.join(tmp, "path with spaces")
       out, err, status = Open3.capture3(RbConfig.ruby, "-I#{LIB}", script, dir)
       assert status.success?, err
       assert_includes out, "FAIL query_budget GET /users actual=6 max=5"
@@ -198,6 +199,11 @@ class CLITest < Minitest::Test
       assert_includes out, "status=pass requests=2 failures=0"
       assert_includes out, "improved   GET     /users"
       assert_includes out, "6 -> 2 (-4)"
+      assert_includes out, "+5  select  app/users.rb:12  0 -> 5"
+      assert_includes out, "-1  select  app/users.rb:14  1 -> 0"
+      assert_includes out, "FAIL missing_route POST /users before=0 after=0 missing=both"
+      assert_includes out, "loop: spin-profiler assert_query_growth failed"
+      assert_includes out, "batched: PASS (sizes=[1, 10, 100] stayed flat at 2 queries)"
       command = out.lines.find { |line| line.start_with?("$ spin-profiler check") }
       assert_equal "GET /users=5", Shellwords.split(command).last
 
@@ -207,6 +213,7 @@ class CLITest < Minitest::Test
       assert status.success?, err
       assert_equal "keep this capture", File.read(original)
       assert_includes rerun, "6 -> 2 (-4)"
+      assert_includes rerun, "+5  select  app/users.rb:12  0 -> 5"
     end
   end
 end

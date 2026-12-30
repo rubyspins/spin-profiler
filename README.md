@@ -54,22 +54,29 @@ spin-profiler check after.jsonl \
   --max-queries 10 \
   --route-max-queries 'GET /users=5'
 
-# 4. Measure the improvement
-spin-profiler diff before.jsonl after.jsonl
+# 4. Measure the improvement and enforce route coverage in CI
+spin-profiler diff before.jsonl after.jsonl \
+  --fail-on-query-increase \
+  --require-route 'GET /users' \
+  --require-route 'GET /health'
 
-# 5. Fail CI if any shared route increases max queries per request
-spin-profiler diff before.jsonl after.jsonl --fail-on-query-increase
+# 5. Explain where extra queries came from when a route regresses
+spin-profiler diff after.jsonl before.jsonl --explain
 ```
 
 If no HTTP method and route appear in both captures, `diff` warns that it could not check for regressions. This warning alone leaves the exit code unchanged.
 
-Output of `diff`:
+Output of `diff --explain` on a regressed route:
 
 ```text
 STATUS     METHOD  ROUTE    REQUESTS             MEDIAN                P95  MAX QUERIES
-improved   GET     /users     1 -> 1  10600us -> 1500us  10600us -> 1500us  6 -> 2 (-4)
+regressed  GET     /users     1 -> 1  1500us -> 10600us  1500us -> 10600us  2 -> 6 (+4)
 unchanged  GET     /health    1 -> 1       80us -> 80us       80us -> 80us   0 -> 0 (0)
-[spin-profiler] diff: status=pass compared=2 regressed=0 improved=1 unchanged=1 added=0 missing=0 incomplete=0/0 dropped=0/0
+Explanations (first peak request per side; examples only; different inputs or moved lines can change attribution):
+GET /users  max queries 2 -> 6 (+4)  requests 1 -> 1  peak ties 1 -> 1
+  +5  select  app/users.rb:12  0 -> 5
+  -1  select  app/users.rb:14  1 -> 0
+[spin-profiler] diff: status=pass compared=2 regressed=1 improved=0 unchanged=1 added=0 missing=0 incomplete=0/0 dropped=0/0
 ```
 
 ## Attach to your app
@@ -90,11 +97,12 @@ SpinProfiler.attach(sink, road: app, db: db)
 SpinProfiler.detach(sink, road: app, db: db)
 ```
 
-In tests, opt into deterministic block assertions:
+In tests, opt into deterministic block assertions (including query growth across data sizes):
 
 ```ruby
 SpinProfiler.assert_queries(sink, max: 3) { ... }
 SpinProfiler.assert_no_n_plus_one(sink, threshold: 3) { ... }
+SpinProfiler.assert_query_growth(sink, sizes: [1, 10, 100], max_increase: 0) { |n| load_users(n) }
 ```
 
 ## Privacy, limitations, and compatibility

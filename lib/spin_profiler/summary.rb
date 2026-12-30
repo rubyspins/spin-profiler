@@ -61,6 +61,20 @@ module SpinProfiler
 
     attr_reader :routes, :totals
 
+    # Parses an exact uppercase "METHOD ROUTE" specification using the route allowlist.
+    def self.parse_route_spec(spec)
+      return nil unless spec.is_a?(String) && !spec.match?(/[\r\n]/)
+
+      method, route, extra = spec.strip.split
+      return nil unless extra.nil? && valid_method?(method) && valid_route?(route)
+
+      [method, route]
+    end
+
+    def self.valid_method?(method) = METHODS.include?(method) || method == "OTHER"
+
+    def self.valid_route?(route) = !route.nil? && !route.empty? && Sanitize.route_ok(route) == route
+
     def self.from_report(report)
       report.finish!
       grouped, complete_requests, incomplete_requests = group_requests(report.requests)

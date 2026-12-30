@@ -69,6 +69,11 @@ module SpinProfiler
   def self.assert_no_n_plus_one: [T] (Sink? sink, ?threshold: Integer, ?repeated_write_threshold: Integer, ?suppress: untyped,
                                       ?allow_empty: bool) { () -> T } -> T
 
+  # The final block value. Runs the block once per size in ascending order, raising
+  # ArgumentError for invalid options, CaptureError for invalid captures, and
+  # AssertionError if any size exceeds the first count plus max_increase.
+  def self.assert_query_growth: [T] (Sink? sink, sizes: Array[Integer], ?max_increase: Integer) { (Integer) -> T } -> T
+
   # The default clock, monotonic microseconds.
   class Clock
     def now_us: () -> Integer
@@ -339,5 +344,13 @@ module SpinProfiler
 
   # A capture that cannot prove anything: status "disabled", "missing" or "truncated".
   class CaptureError < AssertionError
+  end
+
+  # Optional test-suite mixin forwarding to the module assertions using profiler_sink or sink:.
+  module Assertions
+    def assert_queries: [T] (max: Integer, ?sink: Sink?, ?allow_empty: bool) { () -> T } -> T
+    def assert_no_n_plus_one: [T] (?threshold: Integer, ?repeated_write_threshold: Integer, ?suppress: untyped,
+                                   ?sink: Sink?, ?allow_empty: bool) { () -> T } -> T
+    def assert_query_growth: [T] (sizes: Array[Integer], ?max_increase: Integer, ?sink: Sink?) { (Integer) -> T } -> T
   end
 end
