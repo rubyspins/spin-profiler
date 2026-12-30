@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 (2026-12-30)
 
 - Add `spin-profiler diff --explain` (with optional `--max-explain-groups N`, default 10) to attribute query count increases on shared routes from each side's first peak request, grouped by operation and sanitized source (with signed remainder, sample and tie counts, attribution gap totals, and opt-in source hints).
 - Add repeatable `spin-profiler diff --require-route 'METHOD ROUTE'` to require at least one complete request on both sides of a comparison, reporting missing routes separately from query regressions without adding a new exit code.
