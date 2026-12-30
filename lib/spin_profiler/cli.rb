@@ -18,8 +18,8 @@ module SpinProfiler
         check [options] [PATH]     Check capture against query count budgets and N+1 diagnostics.
                                    Exit codes: 0 pass, 1 budget/N+1 failure, 2 usage/missing, 3 truncated.
         diff [options] BEFORE AFTER
-                                   Compare two captures by method and route.
-                                   Exit codes: 0 pass, 1 query increase, 2 usage/missing, 3 truncated.
+                                   Compare two captures by method and route (--explain, --require-route).
+                                   Exit codes: 0 pass, 1 query increase/missing route, 2 usage/missing, 3 truncated.
         export [options] [PATH]    Export redacted transaction envelopes offline to a local file or stdout.
                                    Exit codes: 0 ok, 2 usage/missing/write error, 3 incomplete/truncated.
         build [options] FILE       Measure a native Spinel build and check optional size/time budgets.

@@ -23,13 +23,13 @@ def record_health(sink, clock)
   sink.request_finish(200, "ok")
 end
 
-def record_users_n_plus_one(sink, clock)
+def record_users_n_plus_one(sink, clock, count = 5)
   sink.request_start("GET", "/users")
   sink.query_start(1, "select", "hit", "app/users.rb:8")
   clock.advance(400)
-  sink.query_finish(5, "ok")
+  sink.query_finish(count, "ok")
 
-  5.times do
+  count.times do
     sink.query_start(2, "select", "hit", "app/users.rb:12")
     clock.advance(2_000)
     sink.query_finish(1, "ok")
@@ -39,15 +39,15 @@ def record_users_n_plus_one(sink, clock)
   sink.request_finish(200, "ok")
 end
 
-def record_users_batched(sink, clock)
+def record_users_batched(sink, clock, count = 5)
   sink.request_start("GET", "/users")
   sink.query_start(1, "select", "hit", "app/users.rb:8")
   clock.advance(400)
-  sink.query_finish(5, "ok")
+  sink.query_finish(count, "ok")
 
   sink.query_start(3, "select", "hit", "app/users.rb:14")
   clock.advance(900)
-  sink.query_finish(5, "ok")
+  sink.query_finish(count, "ok")
 
   clock.advance(200)
   sink.request_finish(200, "ok")
@@ -97,6 +97,28 @@ run_step(
 )
 run_step("4. Compare before and after captures", ["diff", before_path, after_path])
 run_step(
-  "5. Gate CI against query regressions",
-  ["diff", before_path, after_path, "--fail-on-query-increase"]
+  "5. Gate CI against query regressions and enforce route coverage",
+  ["diff", before_path, after_path, "--fail-on-query-increase", "--require-route", "GET /users", "--require-route", "GET /health"]
 )
+run_step(
+  "6. Explain a regression and catch an uncovered route (reversed comparison)",
+  ["diff", after_path, before_path, "--explain", "--fail-on-query-increase", "--require-route", "GET /users", "--require-route", "POST /users"]
+)
+
+puts "== 7. Catch query growth across data sizes (loop fails, batched passes)"
+growth_clock = DemoClock.new
+growth_sink = SpinProfiler::Collector.new(clock: growth_clock, run: "quickstart-growth", pid: 1)
+growth_sink.mark_attached
+
+begin
+  SpinProfiler.assert_query_growth(growth_sink, sizes: [1, 10, 100]) do |n|
+    record_users_n_plus_one(growth_sink, growth_clock, n)
+  end
+rescue SpinProfiler::AssertionError => e
+  puts "loop: #{e.message}"
+end
+
+SpinProfiler.assert_query_growth(growth_sink, sizes: [1, 10, 100]) do |n|
+  record_users_batched(growth_sink, growth_clock, n)
+end
+puts "batched: PASS (sizes=[1, 10, 100] stayed flat at 2 queries)"

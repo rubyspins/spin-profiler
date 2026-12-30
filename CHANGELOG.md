@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add `spin-profiler diff --explain` to attribute query count increases on shared routes from each side's first peak request, grouped by operation and sanitized source (capped at 10 changed groups with signed remainder, sample and tie counts, attribution gap totals, and opt-in source hints).
+- Add repeatable `spin-profiler diff --require-route 'METHOD ROUTE'` to require at least one complete request on both sides of a comparison, reporting missing routes separately from query regressions without adding a new exit code.
+- Add `SpinProfiler.assert_query_growth(sink, sizes:, max_increase: 0)` and the matching `SpinProfiler::Assertions#assert_query_growth` mixin helper (with RBS signatures and CRuby/Spinel parity) to catch query growth across ascending data sizes.
+- Harden assertion scopes so unclosed spans, spans straddling scope start, and orphan finishes raise `CaptureError` instead of passing silently.
 - Needs Ruby 3.4 or later. Ruby 3.2 has reached the end of its life, and 3.3 does in March 2027.
 
 ## 0.4.1 (2026-12-29)
