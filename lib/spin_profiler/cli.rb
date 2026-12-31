@@ -1,5 +1,3 @@
-# frozen_string_literal: true
-
 # The spin-profiler command. It runs on CRuby, and bin/check-cli keeps it compiling with Spinel.
 require "optparse"
 require_relative "report"

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1 (2026-12-31)
+
+- The gem's files have no `# frozen_string_literal: true`: run Ruby with `--enable-frozen-string-literal` to freeze string literals, as Spinel does.
+
 ## 0.5.0 (2026-12-30)
 
 - Add `spin-profiler diff --explain` (with optional `--max-explain-groups N`, default 10) to attribute query count increases on shared routes from each side's first peak request, grouped by operation and sanitized source (with signed remainder, sample and tie counts, attribution gap totals, and opt-in source hints).
