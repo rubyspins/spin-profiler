@@ -1,5 +1,3 @@
-# frozen_string_literal: true
-
 # CRuby offline report builder for saved local JSONL captures.
 # Re-applies allowlist/redaction and uses interval union for exclusive phase time.
 require "json"

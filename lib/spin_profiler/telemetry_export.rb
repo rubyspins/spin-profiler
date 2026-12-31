@@ -1,5 +1,3 @@
-# frozen_string_literal: true
-
 # Opt-in offline exporter mapping spin-profiler JSONL captures (schema v1) to
 # deterministic Sentry/spinel-telemetry transaction envelopes in a local file.
 #

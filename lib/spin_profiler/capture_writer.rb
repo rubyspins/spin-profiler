@@ -1,5 +1,3 @@
-# frozen_string_literal: true
-
 # Opt-in bounded local JSONL capture writer with restrictive permissions (0600)
 # and size-based rotation. Never raises to the caller.
 module SpinProfiler
