@@ -1,5 +1,3 @@
-# frozen_string_literal: true
-
 # On-demand peak-request query attribution for regressed routes in CaptureDiff.
 require_relative "../spin_profiler"
 

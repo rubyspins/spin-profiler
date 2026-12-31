@@ -1,5 +1,3 @@
-# frozen_string_literal: true
-
 # Portable diagnostics engine for slow queries, possible N+1 loops, and repeated writes.
 # Works on both CRuby and native Spinel with zero dependencies.
 module SpinProfiler

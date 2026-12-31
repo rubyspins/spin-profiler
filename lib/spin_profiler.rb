@@ -1,5 +1,3 @@
-# frozen_string_literal: true
-
 # Contract v1: see docs/events.md. No dependencies, no metaprogramming.
 require_relative "spin_profiler/capture_writer"
 require_relative "spin_profiler/diagnostics"
@@ -68,7 +66,7 @@ module SpinProfiler
   rescue StandardError
     ""
   end
-  VERSION = "0.5.0"
+  VERSION = "0.5.1"
   SCHEMA = 1
   REPORT_VERSION = 1
 

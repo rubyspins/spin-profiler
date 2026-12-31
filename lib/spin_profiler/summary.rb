@@ -1,5 +1,3 @@
-# frozen_string_literal: true
-
 # Route-level summary aggregated from an offline SpinProfiler::Report.
 require "json"
 

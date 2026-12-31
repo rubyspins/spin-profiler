@@ -1,5 +1,3 @@
-# frozen_string_literal: true
-
 # Compares two offline RouteSummary reports to highlight query and latency changes.
 require "json"
 require_relative "summary"
